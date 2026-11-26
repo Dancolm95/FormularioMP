@@ -254,6 +254,55 @@ class RegistrationFlowTests(TestCase):
         )
         self.assertEqual(Employee.objects.count(), 1)
 
+    def test_public_rejects_duplicate_personal_phone_and_email(self):
+        self.create_registration()
+        phone_duplicate = self.payload()
+        phone_duplicate.update({
+            "emp-document_number": "23456789",
+            "emp-phone": "999 888 777",
+            "emp-email": "otra@example.test",
+        })
+        response = self.client.post(reverse("register"), phone_duplicate)
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(response, "No fue posible registrar estos datos", status_code=400)
+
+        email_duplicate = self.payload()
+        email_duplicate.update({
+            "emp-document_number": "23456789",
+            "emp-phone": "977665544",
+            "emp-email": "ANA@EXAMPLE.TEST",
+        })
+        response = self.client.post(reverse("register"), email_duplicate)
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(response, "No fue posible registrar estos datos", status_code=400)
+        self.assertEqual(Employee.objects.count(), 1)
+
+    def test_hr_cannot_assign_another_persons_phone_or_email(self):
+        self.create_registration()
+        second = self.payload()
+        second.update({
+            "emp-document_number": "23456789",
+            "emp-phone": "977665544",
+            "emp-email": "otra@example.test",
+        })
+        self.assertEqual(self.client.post(reverse("register"), second).status_code, 302)
+        other = Employee.objects.get(document_number="23456789")
+        self.client.force_login(self.staff)
+
+        edit = self.payload()
+        edit.update({
+            "emp-document_number": "23456789",
+            "emp-phone": "999 888 777",
+            "emp-email": "ANA@EXAMPLE.TEST",
+        })
+        response = self.client.post(reverse("rrhh_edit", args=[other.pk]), edit)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Este teléfono personal ya está registrado")
+        self.assertContains(response, "Este correo personal ya está registrado")
+        other.refresh_from_db()
+        self.assertEqual(other.phone, "977665544")
+        self.assertEqual(other.email, "otra@example.test")
+
     def test_public_registration_omits_health_details_and_cts(self):
         response = self.client.get(reverse("register"))
         self.assertContains(response, 'name="emp-pension_regime"')
@@ -300,6 +349,8 @@ class RegistrationFlowTests(TestCase):
         second = self.payload()
         second["emp-document_number"] = "23456789"
         second["emp-given_names"] = "LUISA"
+        second["emp-phone"] = "977665544"
+        second["emp-email"] = "luisa@example.test"
         self.assertEqual(self.client.post(reverse("register"), second).status_code, 302)
         other = Employee.objects.get(document_number="23456789")
         self.client.post(
@@ -408,6 +459,27 @@ class RegistrationFlowTests(TestCase):
         form = self.supplemental({"supp-political_group": ""})
         self.assertFalse(form.is_valid())
         self.assertIn("political_group", form.errors)
+
+    def test_boot_size_label_and_optional_blood_group(self):
+        response = self.client.get(reverse("register"))
+        self.assertContains(response, "Talla de botas")
+        self.assertContains(response, "Grupo sanguíneo")
+        self.assertNotContains(response, "Grupo sanguíneo y factor Rh")
+        self.assertFalse(response.context["supplemental_form"].fields["blood_group"].required)
+
+        data = self.payload()
+        data.pop("supp-blood_group")
+        self.assertRedirects(self.client.post(reverse("register"), data), reverse("thanks"))
+        person = Employee.objects.get()
+        self.assertEqual(person.blood_group, "")
+
+        self.client.force_login(self.staff)
+        self.assertContains(self.client.get(reverse("rrhh_detail", args=[person.pk])), "Grupo sanguíneo")
+        book = load_workbook(
+            io.BytesIO(self.client.get(reverse("export_xlsx")).content), read_only=True
+        )
+        self.assertIn("Talla botas", next(book["Colaboradores"].values))
+        self.assertIn("Grupo sanguíneo", next(book["Salud"].values))
 
     def test_conditional_details_and_cleanup(self):
         for boolean, detail in [("has_allergies", "allergies_detail"), ("has_infections", "infections_detail"),
@@ -626,6 +698,7 @@ class SupplementalMigrationTests(TransactionTestCase):
 
         previous = [("onboarding", "0001_initial")]
         current = [("onboarding", "0002_employee_allergies_detail_employee_blood_group_and_more")]
+        latest = [("onboarding", "0004_unique_employee_contacts")]
         executor = MigrationExecutor(connection)
         try:
             executor.migrate(previous)
@@ -643,4 +716,4 @@ class SupplementalMigrationTests(TransactionTestCase):
             self.assertIsNone(employee.fixed_expenses)
             self.assertEqual(employee.housing_services, [])
         finally:
-            MigrationExecutor(connection).migrate(current)
+            MigrationExecutor(connection).migrate(latest)

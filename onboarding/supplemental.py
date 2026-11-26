@@ -22,7 +22,7 @@ SECTIONS = [
         ('has_operations', '¿Ha tenido operaciones?', 'bool'), ('operations_detail', 'Detalle de operaciones anteriores', 'text'),
         ('has_treatment', '¿Recibe tratamiento actualmente?', 'bool'), ('treatment_detail', 'Detalle del tratamiento actual', 'text'),
         ('height_cm', 'Estatura (cm)', 'measure'), ('weight_kg', 'Peso (kg)', 'measure'),
-        ('blood_group', 'Grupo sanguíneo y factor Rh', 'choice'), ('disability_detail', 'Detalle de discapacidad (opcional)', 'text'),
+        ('blood_group', 'Grupo sanguíneo', 'choice'), ('disability_detail', 'Detalle de discapacidad (opcional)', 'text'),
     ]),
     ('Vivienda y comunidad', [
         ('housing_type', 'Tipo de vivienda', 'choice'), ('housing_type_detail', 'Otro tipo de vivienda: detalle', 'text'),
@@ -59,7 +59,7 @@ DEPENDENCIES = {
     'political_group_name': ('political_group', 'true'), 'community_role_name': ('community_role', 'true'),
     'community_position': ('community_role', 'true'),
 }
-OPTIONAL = {'height_cm', 'weight_kg', 'disability_detail', 'community_position'}
+OPTIONAL = {'height_cm', 'weight_kg', 'blood_group', 'disability_detail', 'community_position'}
 EXCLUSIVE = {'Ninguno', 'No lo sé', 'Prefiero no responder'}
 
 

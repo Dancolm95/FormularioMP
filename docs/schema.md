@@ -14,7 +14,7 @@ erDiagram
 
 | Tabla | Clave | Datos principales y reglas |
 | --- | --- | --- |
-| `onboarding_employee` | `id UUID` | Identidad, contacto, estudios, salud/pensión, domicilio, tallas y emergencia; `status` (`pendiente`, `observado`, `aprobado`), notas y fechas. Único `(document_type, document_number)`. |
+| `onboarding_employee` | `id UUID` | Identidad, contacto, estudios, salud/pensión, domicilio, tallas y emergencia; `status` (`pendiente`, `observado`, `aprobado`), notas y fechas. Únicos `(document_type, document_number)`, `phone` y `email` sin distinguir mayúsculas. |
 | `onboarding_paymentaccount` | `id UUID` | `employee_id` FK, `kind` (`SALARIO`, `CTS`), banco, tipo/número de cuenta, CCI, moneda y activo. Único `(employee_id, kind)`. Número de cuenta y CCI son texto. |
 | `onboarding_dependent` | `id UUID` | `employee_id` FK, identidad, vínculo, tipo de sustento, salud y domicilio. Único `(employee_id, document_type, document_number)`. |
 | `onboarding_reviewevent` | `id bigint` | `employee_id` FK, `actor_id` FK nullable a `auth_user`, acción, cambios JSONB y fecha. Un evento público no tiene actor. |
@@ -23,6 +23,8 @@ erDiagram
 | `onboarding_ratelimitattempt` | `id bigint` | Hash de clave de intento y fecha; no almacena IP en texto. Se limpia diariamente. |
 
 La clave ajena de cuentas, derechohabientes e historial usa `ON DELETE CASCADE` para el colaborador en Django. El formulario crea colaborador, cuenta de sueldo y derechohabientes en una sola transacción. La regla de **al menos una cuenta de sueldo** y la validación de campos requeridos se aplican en la aplicación; las restricciones únicas también se aplican en PostgreSQL.
+
+La migración `0004_unique_employee_contacts.py` normaliza teléfono personal a dígitos y correo personal a minúsculas antes de crear los índices únicos. Si encuentra valores repetidos, se detiene para que RR. HH. corrija los registros existentes. El teléfono de emergencia no es único porque varias personas pueden compartirlo.
 
 ## Estados y datos derivados
 

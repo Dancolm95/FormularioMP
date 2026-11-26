@@ -51,6 +51,7 @@ Las pruebas usan una base PostgreSQL temporal creada por Django. Se usan mocks p
 - Para cambiar una contraseña: `docker compose run --rm -it web python manage.py changepassword NOMBRE_USUARIO`.
 - El formulario público solicita únicamente régimen pensionario en la sección Pensión; no solicita plan de salud, EsSalud +Vida, CUSPP, comisión AFP ni cuenta CTS. La aprobación exige CUSPP y comisión si el régimen contiene `AFP`; RR. HH. puede completarlos al editar. La cuenta de sueldo, incluido CCI, es obligatoria para el envío. Estudios y derechohabientes son opcionales. Los datos de CTS existentes se conservan para la gestión interna.
 - Los números de documento, cuenta y CCI se guardan como texto para conservar ceros iniciales. La edad y el mes de cumpleaños se calculan al consultar o exportar; no se guardan como columnas fijas.
+- Tipo y número de documento, teléfono personal y correo personal deben ser únicos entre colaboradores. El teléfono se guarda solo con dígitos y el correo en minúsculas. El formulario público comprueba duplicados al enviarse y muestra un aviso genérico; RR. HH. ve el campo repetido al editar. Si la migración `0004` detecta contactos duplicados en datos existentes, hay que corregirlos antes de aplicarla.
 - El Excel descargado incluye hojas `Colaboradores`, `Cuentas` y `Derechohabientes`, estados y claves internas. No usa fórmulas del archivo de referencia.
 
 ## Actualización del formulario con los puntos 4 al 9

@@ -71,7 +71,7 @@ def build_export():
             "Talla casaca/chaleco",
             "Talla guantes",
             "Talla pantalón",
-            "Talla zapatos",
+            "Talla botas",
             "Contacto emergencia",
             "Parentesco emergencia",
             "Teléfono emergencia",

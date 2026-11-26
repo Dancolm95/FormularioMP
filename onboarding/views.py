@@ -1,5 +1,6 @@
 import hashlib
 import os
+import re
 import time
 from datetime import timedelta
 
@@ -138,13 +139,16 @@ def register(request):
         doc_number = "".join(
             request.POST.get("emp-document_number", "").upper().split()
         )
-        if (
-            doc_type
-            and doc_number
-            and Employee.objects.filter(
-                document_type=doc_type, document_number=doc_number
-            ).exists()
-        ):
+        phone = re.sub(r"\D", "", request.POST.get("emp-phone", ""))
+        email = request.POST.get("emp-email", "").strip()
+        duplicate = Q(pk__isnull=True)
+        if doc_type and doc_number:
+            duplicate |= Q(document_type=doc_type, document_number=doc_number)
+        if phone:
+            duplicate |= Q(phone=phone)
+        if email:
+            duplicate |= Q(email__iexact=email)
+        if Employee.objects.filter(duplicate).exists():
             return render(request, "onboarding/unavailable.html", status=400)
     submitted = request.POST if request.method == "POST" else None
     employee_form = EmployeeForm(submitted, instance=employee, prefix="emp", public=True)
@@ -419,7 +423,7 @@ def hr_edit(request, pk):
             except IntegrityError:
                 employee_form.add_error(
                     None,
-                    "No se pudieron guardar los cambios. Revise documentos duplicados.",
+                    "No se pudieron guardar los cambios. Revise documento, teléfono y correo duplicados.",
                 )
     return render(
         request,

@@ -1,7 +1,9 @@
 import uuid
+import re
 
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Lower
 
 
 class CatalogOption(models.Model):
@@ -136,8 +138,23 @@ class Employee(models.Model):
             models.UniqueConstraint(
                 fields=["document_type", "document_number"],
                 name="unique_employee_document",
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["phone"],
+                condition=~models.Q(phone=""),
+                name="unique_employee_phone",
+            ),
+            models.UniqueConstraint(
+                Lower("email"),
+                condition=~models.Q(email=""),
+                name="unique_employee_email_ci",
+            ),
         ]
+
+    def save(self, *args, **kwargs):
+        self.phone = re.sub(r"\D", "", self.phone or "")
+        self.email = (self.email or "").strip().lower()
+        super().save(*args, **kwargs)
 
     @property
     def full_name(self):

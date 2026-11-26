@@ -28,9 +28,10 @@ def validate_document(document_type, number):
 
 
 def validate_phone(value):
-    if len(re.sub(r"\D", "", value or "")) < 7:
+    digits = re.sub(r"\D", "", value or "")
+    if len(digits) < 7:
         raise forms.ValidationError("Ingrese un teléfono válido.")
-    return value.strip()
+    return digits
 
 
 class CatalogLocationMixin:
@@ -201,7 +202,7 @@ class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
             "jacket_size": "Talla de casaca/chaleco",
             "glove_size": "Talla de guantes",
             "pants_size": "Talla de pantalón",
-            "shoe_size": "Talla de zapatos",
+            "shoe_size": "Talla de botas",
             "emergency_name": "Nombre del contacto de emergencia",
             "emergency_relationship": "Parentesco del contacto de emergencia",
             "emergency_phone": "Teléfono de emergencia",
@@ -209,6 +210,7 @@ class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
         widgets = {"email": forms.EmailInput(attrs={"autocomplete": "email"})}
 
     def __init__(self, *args, public=False, **kwargs):
+        self.public = public
         super().__init__(*args, **kwargs)
         self.setup_options()
         for boolean_name in ('disability', 'essalud_vida'):
@@ -245,7 +247,16 @@ class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
         return value
 
     def clean_phone(self):
-        return validate_phone(self.cleaned_data["phone"])
+        phone = validate_phone(self.cleaned_data["phone"])
+        if not self.public and Employee.objects.filter(phone=phone).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("Este teléfono personal ya está registrado.")
+        return phone
+
+    def clean_email(self):
+        email = self.cleaned_data["email"].strip().lower()
+        if not self.public and Employee.objects.filter(email__iexact=email).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("Este correo personal ya está registrado.")
+        return email
 
     def clean_emergency_phone(self):
         return validate_phone(self.cleaned_data["emergency_phone"])
