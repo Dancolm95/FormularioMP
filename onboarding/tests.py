@@ -2,12 +2,14 @@ import io
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from openpyxl import load_workbook
 
 from .exporting import safe_excel
-from .models import CatalogOption, Employee, Location, ReviewEvent
+from .models import CatalogOption, Employee, Location, ReviewEvent, FamilyMember
+from .supplemental import CATALOGS, FIELDS
+from .supplemental_forms import SupplementalForm, FamilyMemberFormSet
 
 
 class RegistrationFlowTests(TestCase):
@@ -30,6 +32,7 @@ class RegistrationFlowTests(TestCase):
             "relationship": ["HIJO MENOR DE EDAD"],
             "supporting_document": ["ACTA DE NACIMIENTO"],
         }
+        choices.update(CATALOGS)
         CatalogOption.objects.bulk_create(
             [
                 CatalogOption(category=category, label=label)
@@ -94,6 +97,18 @@ class RegistrationFlowTests(TestCase):
             "dep-MIN_NUM_FORMS": "0",
             "dep-MAX_NUM_FORMS": "1000",
         }
+        data.update({
+            "supp-register_family": "false", "supp-has_conditions": "false", "supp-has_allergies": "false",
+            "supp-has_infections": "false", "supp-has_operations": "false", "supp-has_treatment": "false",
+            "supp-blood_group": "No lo sé", "supp-housing_type": "Propia", "supp-housing_zone": "Barrio",
+            "supp-housing_services": ["Agua", "Luz"], "supp-housing_materials": ["Ladrillo"],
+            "supp-community_problems": ["No lo sé"], "supp-income_contributors": ["Usted"],
+            "supp-business_income": "false", "supp-fixed_expenses": "70", "supp-variable_expenses": "30",
+            "supp-social_club": "false", "supp-sports_club": "false", "supp-political_group": "false",
+            "supp-community_role": "false", "supp-leisure_activities": "Lectura",
+            "family-TOTAL_FORMS": "0", "family-INITIAL_FORMS": "0",
+            "family-MIN_NUM_FORMS": "0", "family-MAX_NUM_FORMS": "100",
+        })
         if with_dependent:
             data.update(
                 {
@@ -136,6 +151,26 @@ class RegistrationFlowTests(TestCase):
         self.assertEqual(person.accounts.get().account_number, "001234567890")
         self.assertEqual(person.dependents.count(), 1)
         self.assertEqual(ReviewEvent.objects.filter(employee=person).count(), 1)
+
+    def test_incomplete_registration_shows_summary_and_preserves_data(self):
+        data = self.payload(with_dependent=True)
+        data.update({
+            "emp-email": "", "salary-cci": "", "cts-bank": "Banco de prueba",
+            "dep-0-given_names": "", "supp-leisure_activities": "",
+        })
+        response = self.client.post(reverse("register"), data)
+        self.assertContains(response, "No se envió el registro.")
+        for target in ("emp-email", "salary-cci", "dep-0-given_names", "supp-leisure_activities"):
+            self.assertContains(response, f'href="#id_{target}"')
+        self.assertContains(response, 'value="ANA MARIA"')
+        self.assertFalse(Employee.objects.exists())
+        self.assertFalse(ReviewEvent.objects.exists())
+
+    def test_empty_registration_is_rejected_with_visible_summary(self):
+        response = self.client.post(reverse("register"), {})
+        self.assertContains(response, "No se envió el registro.")
+        self.assertContains(response, 'href="#id_emp-document_number"')
+        self.assertFalse(Employee.objects.exists())
 
     def test_public_and_hr_navigation_are_separate(self):
         person = self.create_registration()
@@ -219,23 +254,28 @@ class RegistrationFlowTests(TestCase):
         )
         self.assertEqual(Employee.objects.count(), 1)
 
-    def test_cts_is_optional_but_partial_cts_is_rejected(self):
+    def test_public_registration_omits_health_details_and_cts(self):
+        response = self.client.get(reverse("register"))
+        self.assertContains(response, 'name="emp-pension_regime"')
+        for field in ("health_plan", "pension_commission", "cuspp", "essalud_vida"):
+            self.assertNotContains(response, f'name="emp-{field}"')
+        self.assertNotContains(response, "Cuenta CTS")
         data = self.payload()
+        for key in list(data):
+            if key.startswith("cts-") or key in (
+                "emp-health_plan", "emp-pension_commission", "emp-cuspp", "emp-essalud_vida"
+            ):
+                del data[key]
+        # Stale forms or manually supplied CTS data must not create an account.
         data["cts-bank"] = "Banco de prueba"
+        data["emp-essalud_vida"] = "true"
         response = self.client.post(reverse("register"), data)
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Complete este dato de la cuenta")
-        self.assertEqual(Employee.objects.count(), 0)
-        data.update(
-            {
-                "cts-account_type": "Cuenta de Ahorros",
-                "cts-account_number": "009876543210",
-                "cts-cci": "09876543210987654321",
-                "cts-currency": "Soles",
-            }
-        )
-        self.assertEqual(self.client.post(reverse("register"), data).status_code, 302)
-        self.assertEqual(Employee.objects.get().accounts.count(), 2)
+        self.assertRedirects(response, reverse("thanks"))
+        person = Employee.objects.get()
+        self.assertEqual(person.accounts.count(), 1)
+        self.assertEqual(person.accounts.get().kind, "SALARIO")
+        self.assertEqual(person.health_plan, "")
+        self.assertIsNone(person.essalud_vida)
 
     def test_review_approval_requires_afp_details_then_exports_all_statuses(self):
         person = self.create_registration()
@@ -270,7 +310,7 @@ class RegistrationFlowTests(TestCase):
         self.assertEqual(response.status_code, 200)
         book = load_workbook(io.BytesIO(response.content), read_only=True)
         self.assertEqual(
-            book.sheetnames, ["Colaboradores", "Cuentas", "Derechohabientes"]
+            book.sheetnames, ["Colaboradores", "Cuentas", "Derechohabientes", "Familiares", "Salud", "Vivienda y comunidad", "Economía", "Relaciones sociales"]
         )
         self.assertEqual(book["Colaboradores"]["B2"].value, "aprobado")
         self.assertEqual(book["Cuentas"]["G2"].value, "001234567890")
@@ -348,3 +388,259 @@ class RegistrationFlowTests(TestCase):
             safe_excel('=HYPERLINK("https://example.test")'),
             '\'=HYPERLINK("https://example.test")',
         )
+
+
+    def supplemental(self, overrides=None, employee=None):
+        data = self.payload()
+        data.update(overrides or {})
+        return SupplementalForm(data, instance=employee or Employee(form_version=2), prefix="supp")
+
+    def test_supplemental_required_and_no_preselected_answers(self):
+        form = SupplementalForm(instance=Employee(form_version=2), prefix="supp")
+        for name, _, kind in FIELDS:
+            if kind == "bool":
+                self.assertIsNone(form[name].value())
+        response = self.client.get(reverse("register"))
+        self.assertContains(response, "Datos familiares")
+        self.assertContains(response, "Datos de salud")
+        self.assertNotContains(response, "Guardería")
+        self.assertNotContains(response, "DECLARACIÓN DE INFORMACIÓN")
+        form = self.supplemental({"supp-political_group": ""})
+        self.assertFalse(form.is_valid())
+        self.assertIn("political_group", form.errors)
+
+    def test_conditional_details_and_cleanup(self):
+        for boolean, detail in [("has_allergies", "allergies_detail"), ("has_infections", "infections_detail"),
+                                ("has_operations", "operations_detail"), ("has_treatment", "treatment_detail"),
+                                ("social_club", "social_club_name"), ("sports_club", "sports_club_name"),
+                                ("political_group", "political_group_name"), ("community_role", "community_role_name")]:
+            with self.subTest(boolean=boolean):
+                form = self.supplemental({f"supp-{boolean}": "true"})
+                self.assertFalse(form.is_valid())
+                self.assertIn(detail, form.errors)
+                form = self.supplemental({f"supp-{boolean}": "false", f"supp-{detail}": "Anterior"})
+                self.assertTrue(form.is_valid(), form.errors)
+                self.assertEqual(form.cleaned_data[detail], "")
+        form = self.supplemental({"supp-has_conditions": "true", "supp-health_conditions": ["Otras"]})
+        self.assertFalse(form.is_valid())
+        self.assertIn("conditions_detail", form.errors)
+        form = self.supplemental({"supp-has_conditions": "false", "supp-health_conditions": ["Otras"], "supp-conditions_detail": "Anterior"})
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["health_conditions"], [])
+        self.assertEqual(form.cleaned_data["conditions_detail"], "")
+        self.assertEqual(form.cleaned_data["has_conditions"], False)
+
+    def test_multiple_choices_other_and_exclusive(self):
+        for name, other, detail in [("housing_type", "Otra", "housing_type_detail"),
+                                   ("housing_zone", "Otra", "housing_zone_detail"),
+                                   ("housing_materials", ["Otro"], "housing_materials_detail"),
+                                   ("community_problems", ["Otros"], "community_problems_detail"),
+                                   ("income_contributors", ["Otras personas"], "income_contributors_detail")]:
+            with self.subTest(name=name):
+                form = self.supplemental({f"supp-{name}": other})
+                self.assertFalse(form.is_valid())
+                self.assertIn(detail, form.errors)
+        for name, values in [("housing_services", ["Ninguno", "Luz"]),
+                             ("community_problems", ["No lo sé", "Robos"]),
+                             ("community_problems", ["Ninguno", "Prefiero no responder"]),
+                             ("housing_materials", ["No existe"])]:
+            form = self.supplemental({f"supp-{name}": values})
+            self.assertFalse(form.is_valid())
+            self.assertIn(name, form.errors)
+
+    def test_percentage_decimals_and_measurements(self):
+        for fixed, variable, valid in [("0", "100", True), ("100", "0", True),
+                                       ("66.67", "33.33", True), ("20", "30", False),
+                                       ("100.01", "-0.01", False), ("50.001", "49.999", False)]:
+            form = self.supplemental({"supp-fixed_expenses": fixed, "supp-variable_expenses": variable})
+            self.assertEqual(form.is_valid(), valid, form.errors)
+        for name, value in [("height_cm", "0"), ("weight_kg", "-1"), ("weight_kg", "70.123")]:
+            form = self.supplemental({f"supp-{name}": value})
+            self.assertFalse(form.is_valid())
+            self.assertIn(name, form.errors)
+        form = self.supplemental({"supp-leisure_activities": "   "})
+        self.assertFalse(form.is_valid())
+        self.assertIn("leisure_activities", form.errors)
+
+    def family_payload(self):
+        return {
+            "supp-register_family": "true", "family-TOTAL_FORMS": "1", "family-INITIAL_FORMS": "0",
+            "family-0-relationship": "Madre", "family-0-full_name": "MARIA ROJAS",
+            "family-0-occupation": "Jubilada", "family-0-birth_date": "1960-05-15",
+            "family-0-lives_with_employee": "true", "family-0-financially_dependent": "false",
+        }
+
+    def test_family_registration_edit_removal_and_audit(self):
+        data = self.payload(with_dependent=True)
+        data.update(self.family_payload())
+        response = self.client.post(reverse("register"), data)
+        self.assertEqual(response.status_code, 302, response.context and response.context["family_members"].errors)
+        person = Employee.objects.get()
+        member = person.family_members.get()
+        self.assertIsNotNone(member.age)
+        self.assertEqual(person.form_version, 2)
+        self.assertEqual(person.dependents.count(), 1)
+        self.client.force_login(self.staff)
+        self.assertContains(self.client.get(reverse("rrhh_detail", args=[person.pk])), "MARIA ROJAS")
+        edit = self.client.get(reverse("rrhh_edit", args=[person.pk]))
+        self.assertContains(edit, 'value="true" selected')
+        data.update({"family-INITIAL_FORMS": "1", "family-0-id": str(member.id),
+                     "family-0-full_name": "MARIA ROJAS EDITADA", "dep-INITIAL_FORMS": "1", "dep-0-id": str(person.dependents.get().id)})
+        response = self.client.post(reverse("rrhh_edit", args=[person.pk]), data)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("family_members", ReviewEvent.objects.filter(action="edición").latest("id").changes)
+        data.update({"supp-register_family": "false", "family-0-DELETE": "on"})
+        response = self.client.post(reverse("rrhh_edit", args=[person.pk]), data)
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(person.family_members.exists())
+        self.assertEqual(person.dependents.count(), 1)
+
+    def test_family_required_future_date_and_other(self):
+        data = self.payload()
+        data["supp-register_family"] = "true"
+        response = self.client.post(reverse("register"), data)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Agregue al menos un familiar")
+        self.assertFalse(Employee.objects.exists())
+        data.update(self.family_payload())
+        data["family-0-birth_date"] = "2999-01-01"
+        data["family-0-relationship"] = "Otro"
+        response = self.client.post(reverse("register"), data)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "La fecha no puede ser futura")
+        self.assertContains(response, "Indique el parentesco")
+        self.assertFalse(Employee.objects.exists())
+        data["family-0-birth_date"] = ""
+        data["family-0-relationship_detail"] = "Hermano"
+        response = self.client.post(reverse("register"), data)
+        self.assertEqual(response.status_code, 302)
+        self.assertIsNone(FamilyMember.objects.get().age)
+
+    def test_legacy_sections_can_be_completed_independently(self):
+        person = self.create_registration()
+        for name, _, kind in FIELDS:
+            setattr(person, name, None if kind in ("bool", "measure", "percent") else ([] if kind == "multi" else ""))
+        person.form_version = 1
+        person.status = Employee.Status.APPROVED
+        person.cuspp = "CUSPP12345"
+        person.pension_commission = "Flujo"
+        person.save()
+        data = {key: value for key, value in self.payload().items() if not key.startswith("supp-")}
+        data.update({"emp-phone": "977665544", "emp-cuspp": person.cuspp, "emp-pension_commission": "Flujo"})
+        self.client.force_login(self.staff)
+        response = self.client.post(reverse("rrhh_edit", args=[person.pk]), data)
+        self.assertEqual(response.status_code, 302)
+        person.refresh_from_db()
+        self.assertEqual(person.status, Employee.Status.APPROVED)
+        self.assertIsNone(person.has_conditions)
+        self.assertIsNone(person.register_family)
+        self.assertEqual(person.phone, "977665544")
+        data["supp-leisure_activities"] = "Ninguna"
+        response = self.client.post(reverse("rrhh_edit", args=[person.pk]), data)
+        self.assertEqual(response.status_code, 302)
+        person.refresh_from_db()
+        self.assertEqual(person.leisure_activities, "Ninguna")
+        data["supp-fixed_expenses"] = "70"
+        response = self.client.post(reverse("rrhh_edit", args=[person.pk]), data)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("variable_expenses", response.context["supplemental_form"].errors)
+        person.refresh_from_db()
+        self.assertIsNone(person.fixed_expenses)
+
+    def test_supplemental_export_identifiers_lists_and_formula_protection(self):
+        data = self.payload()
+        data.update(self.family_payload())
+        data["family-0-full_name"] = "=Familia"
+        data["supp-leisure_activities"] = "=Actividad"
+        self.assertEqual(self.client.post(reverse("register"), data).status_code, 302)
+        person = Employee.objects.get()
+        self.client.force_login(self.staff)
+        book = load_workbook(io.BytesIO(self.client.get(reverse("export_xlsx")).content), read_only=True)
+        for name in ["Familiares", "Salud", "Vivienda y comunidad", "Economía", "Relaciones sociales"]:
+            self.assertEqual(book[name]["A2"].value, str(person.id))
+            self.assertEqual(book[name]["C2"].value, person.document_number)
+            self.assertEqual(book[name]["C2"].data_type, "s")
+        family = list(book["Familiares"].values)
+        self.assertEqual(dict(zip(family[0], family[1]))["Nombre familiar"], "'=Familia")
+        social = list(book["Relaciones sociales"].values)
+        self.assertEqual(social[1][-1], "'=Actividad")
+        housing = list(book["Vivienda y comunidad"].values)
+        self.assertEqual(dict(zip(housing[0], housing[1]))["Servicios disponibles"], "Agua, Luz")
+
+
+    def test_invalid_supplemental_data_is_atomic_and_keeps_entered_values(self):
+        data = self.payload(with_dependent=True)
+        data.update(self.family_payload())
+        data["supp-fixed_expenses"] = "60"
+        data["supp-variable_expenses"] = "25"
+        response = self.client.post(reverse("register"), data)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "deben sumar 100")
+        self.assertContains(response, 'value="MARIA ROJAS"')
+        self.assertContains(response, 'value="60"')
+        self.assertFalse(Employee.objects.exists())
+        self.assertFalse(FamilyMember.objects.exists())
+
+    def test_legacy_unknown_answers_export_as_unknown_not_no(self):
+        person = self.create_registration()
+        person.form_version = 1
+        person.has_conditions = None
+        person.register_family = None
+        person.save()
+        self.client.force_login(self.staff)
+        book = load_workbook(io.BytesIO(self.client.get(reverse("export_xlsx")).content), read_only=True)
+        self.assertIsNone(book["Salud"]["E2"].value)
+        self.assertEqual(list(book["Colaboradores"].values)[1][-1], "Sin completar")
+
+    def test_family_boolean_answers_are_not_preselected(self):
+        family = FamilyMemberFormSet(instance=Employee(form_version=2), prefix="family")
+        self.assertIsNone(family.empty_form["lives_with_employee"].value())
+        self.assertIsNone(family.empty_form["financially_dependent"].value())
+
+
+    def test_family_ownership_and_omitted_rows_are_validated(self):
+        person = self.create_registration()
+        member = FamilyMember.objects.create(employee=person, relationship="Madre", full_name="FAMILIAR",
+                                              lives_with_employee=True, financially_dependent=False)
+        data = self.payload()
+        family = FamilyMemberFormSet(data, instance=person, prefix="family")
+        family.register_family = False
+        self.assertFalse(family.is_valid())
+        other = Employee.objects.create(document_type="DNI", document_number="00000001", birth_date=person.birth_date,
+                                         essalud_vida=False, disability=False)
+        data.update(self.family_payload())
+        data.update({"family-INITIAL_FORMS": "1", "family-0-id": str(member.id)})
+        family = FamilyMemberFormSet(data, instance=other, prefix="family")
+        family.register_family = True
+        self.assertFalse(family.is_valid())
+        self.assertIn("Seleccione un familiar de este colaborador", str(family.non_form_errors()))
+        member.refresh_from_db()
+        self.assertEqual(member.employee_id, person.pk)
+
+
+class SupplementalMigrationTests(TransactionTestCase):
+    def test_migration_preserves_existing_state_without_fabricating_answers(self):
+        from datetime import date
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+
+        previous = [("onboarding", "0001_initial")]
+        current = [("onboarding", "0002_employee_allergies_detail_employee_blood_group_and_more")]
+        executor = MigrationExecutor(connection)
+        try:
+            executor.migrate(previous)
+            old_employee = executor.loader.project_state(previous).apps.get_model("onboarding", "Employee")
+            person = old_employee.objects.create(document_type="DNI", document_number="00000001", given_names="PREVIO",
+                                                  birth_date=date(1990, 1, 1), essalud_vida=False, disability=False, status="aprobado")
+            executor = MigrationExecutor(connection)
+            executor.migrate(current)
+            employee = executor.loader.project_state(current).apps.get_model("onboarding", "Employee").objects.get(pk=person.pk)
+            self.assertEqual(employee.form_version, 1)
+            self.assertEqual(employee.status, "aprobado")
+            self.assertEqual(employee.given_names, "PREVIO")
+            self.assertIsNone(employee.register_family)
+            self.assertIsNone(employee.has_conditions)
+            self.assertIsNone(employee.fixed_expenses)
+            self.assertEqual(employee.housing_services, [])
+        finally:
+            MigrationExecutor(connection).migrate(current)

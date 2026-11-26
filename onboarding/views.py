@@ -18,6 +18,8 @@ from django.views.decorators.http import require_POST
 from .exporting import build_export
 from .forms import DependentFormSet, EmployeeForm, PaymentForm
 from .models import Employee, Location, PaymentAccount, RateLimitAttempt, ReviewEvent
+from .supplemental_forms import SupplementalForm, FamilyMemberFormSet
+from .supplemental import review_sections
 
 EMPLOYEE_GROUPS = [
     (
@@ -57,14 +59,13 @@ EMPLOYEE_GROUPS = [
         ],
     ),
     (
-        "Salud y pensión",
+        "Seguro de salud y pensión",
         [
             "health_plan",
             "pension_regime",
             "pension_commission",
             "cuspp",
             "essalud_vida",
-            "disability",
         ],
     ),
     (
@@ -80,8 +81,29 @@ EMPLOYEE_GROUPS = [
 
 def grouped_fields(form):
     return [
-        (title, [form[name] for name in fields]) for title, fields in EMPLOYEE_GROUPS
+        (
+            "Pensión" if title == "Seguro de salud y pensión" and "health_plan" not in form.fields else title,
+            [form[name] for name in fields if name in form.fields],
+        ) for title, fields in EMPLOYEE_GROUPS
     ]
+
+
+def registration_errors(forms, formsets):
+    errors = []
+    for title, formset in formsets:
+        errors.extend(("", title, str(error)) for error in formset.non_form_errors())
+        forms += [
+            (f"{title} {index + 1}", form)
+            for index, form in enumerate(formset.forms)
+            if not form.cleaned_data.get("DELETE", False)
+        ]
+    for title, form in forms:
+        for name, messages in form.errors.items():
+            field = form[name] if name in form.fields else None
+            target = field.id_for_label if field and not field.is_hidden else ""
+            label = f"{title}: {field.label}" if field else title
+            errors.extend((target, label, str(message)) for message in messages)
+    return errors
 
 
 def home(request):
@@ -108,7 +130,7 @@ def limited(request, scope, limit, include_ip=True):
 
 
 def register(request):
-    employee = Employee()
+    employee = Employee(form_version=2)
     if request.method == "POST" and limited(request, "register", 10):
         return render(request, "onboarding/limited.html", status=429)
     if request.method == "POST":
@@ -124,30 +146,34 @@ def register(request):
             ).exists()
         ):
             return render(request, "onboarding/unavailable.html", status=400)
-    employee_form = EmployeeForm(request.POST or None, instance=employee, prefix="emp")
-    salary_form = PaymentForm(request.POST or None, prefix="salary")
-    cts_form = PaymentForm(request.POST or None, prefix="cts", optional=True)
-    dependents = DependentFormSet(request.POST or None, instance=employee, prefix="dep")
+    submitted = request.POST if request.method == "POST" else None
+    employee_form = EmployeeForm(submitted, instance=employee, prefix="emp", public=True)
+    salary_form = PaymentForm(submitted, prefix="salary")
+    dependents = DependentFormSet(submitted, instance=employee, prefix="dep")
+    supplemental_form = SupplementalForm(submitted, instance=employee, prefix="supp")
+    family_members = FamilyMemberFormSet(submitted, instance=employee, prefix="family")
     if request.method == "POST":
+        supplemental_valid = supplemental_form.is_valid()
+        family_members.register_family = supplemental_form.cleaned_data.get("register_family")
         valid = all(
             (
                 employee_form.is_valid(),
                 salary_form.is_valid(),
-                cts_form.is_valid(),
                 dependents.is_valid(),
+                supplemental_valid,
+                family_members.is_valid(),
             )
         )
         if valid:
             try:
                 with transaction.atomic():
                     employee = employee_form.save()
+                    supplemental_form.save()
+                    family_members.instance = employee
+                    family_members.save()
                     salary = salary_form.save(commit=False)
                     salary.employee, salary.kind = employee, PaymentAccount.Kind.SALARY
                     salary.save()
-                    if cts_form.has_account:
-                        cts = cts_form.save(commit=False)
-                        cts.employee, cts.kind = employee, PaymentAccount.Kind.CTS
-                        cts.save()
                     dependents.instance = employee
                     dependents.save()
                     ReviewEvent.objects.create(
@@ -162,9 +188,16 @@ def register(request):
         {
             "employee_form": employee_form,
             "salary_form": salary_form,
-            "cts_form": cts_form,
             "dependents": dependents,
+            "supplemental_form": supplemental_form,
+            "supplemental_groups": supplemental_form.groups(),
+            "family_members": family_members,
             "employee_groups": grouped_fields(employee_form),
+            "registration_errors": registration_errors(
+                [("Colaborador", employee_form), ("Cuenta de sueldo", salary_form),
+                 ("Información adicional", supplemental_form)],
+                [("Derechohabiente", dependents), ("Familiar", family_members)],
+            ) if request.method == "POST" else [],
         },
     )
 
@@ -261,10 +294,10 @@ def hr_list(request):
 @staff_required
 def hr_detail(request, pk):
     employee = get_object_or_404(
-        Employee.objects.prefetch_related("accounts", "dependents", "events__actor"),
+        Employee.objects.prefetch_related("accounts", "dependents", "family_members", "events__actor"),
         pk=pk,
     )
-    return render(request, "onboarding/hr_detail.html", {"employee": employee})
+    return render(request, "onboarding/hr_detail.html", {"employee": employee, "supplemental_sections": review_sections(employee)})
 
 
 def snapshot(employee):
@@ -304,6 +337,10 @@ def snapshot(employee):
         }
         for dep in employee.dependents.order_by("id")
     ]
+    result["family_members"] = [
+        {field.name: str(getattr(member, field.name)) for field in member._meta.fields if field.name != "employee"}
+        for member in employee.family_members.order_by("id")
+    ]
     return result
 
 
@@ -319,13 +356,19 @@ def hr_edit(request, pk):
         request.POST or None, instance=cts, prefix="cts", optional=True
     )
     dependents = DependentFormSet(request.POST or None, instance=employee, prefix="dep")
+    supplemental_form = SupplementalForm(request.POST or None, instance=employee, prefix="supp")
+    family_members = FamilyMemberFormSet(request.POST or None, instance=employee, prefix="family")
     if request.method == "POST":
+        supplemental_valid = supplemental_form.is_valid()
+        family_members.register_family = supplemental_form.cleaned_data.get("register_family")
         valid = all(
             (
                 employee_form.is_valid(),
                 salary_form.is_valid(),
                 cts_form.is_valid(),
                 dependents.is_valid(),
+                supplemental_valid,
+                family_members.is_valid(),
             )
         )
         if (
@@ -343,6 +386,8 @@ def hr_edit(request, pk):
             try:
                 with transaction.atomic():
                     employee_form.save()
+                    supplemental_form.save()
+                    family_members.save()
                     for kind, form, existing in (
                         (PaymentAccount.Kind.SALARY, salary_form, salary),
                         (PaymentAccount.Kind.CTS, cts_form, cts),
@@ -385,6 +430,9 @@ def hr_edit(request, pk):
             "salary_form": salary_form,
             "cts_form": cts_form,
             "dependents": dependents,
+            "supplemental_form": supplemental_form,
+            "supplemental_groups": supplemental_form.groups(),
+            "family_members": family_members,
             "employee_groups": grouped_fields(employee_form),
         },
     )

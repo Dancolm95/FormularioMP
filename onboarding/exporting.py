@@ -5,6 +5,7 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 
 from .models import Employee
+from .supplemental import SECTIONS, display_value
 
 
 def safe_excel(value):
@@ -75,6 +76,7 @@ def build_export():
             "Parentesco emergencia",
             "Teléfono emergencia",
             "Nota RR. HH.",
+            "Registrará familiares",
         ],
     )
     append_row(
@@ -120,9 +122,26 @@ def build_export():
             "Activo",
         ],
     )
+    identifiers = ["ID colaborador", "Tipo documento", "Número documento", "Nombre completo"]
+    family_sheet = workbook.create_sheet("Familiares")
+    family_fields = ["relationship", "relationship_detail", "full_name", "occupation", "birth_date", "age", "lives_with_employee", "financially_dependent"]
+    append_row(family_sheet, identifiers + ["ID familiar", "Parentesco", "Otro parentesco", "Nombre familiar", "Ocupación", "Nacimiento", "Edad", "Vive con usted", "Depende económicamente"])
+    supplemental_sheets = {}
+    for title, fields in SECTIONS[1:]:
+        sheet_name = "Salud" if title == "Datos de salud" else ("Relaciones sociales" if title == "Ocio, cultura y recreación" else title)
+        if sheet_name not in supplemental_sheets:
+            supplemental_sheets[sheet_name] = (workbook.create_sheet(sheet_name), [])
+        supplemental_sheets[sheet_name][1].extend((name, label) for name, label, _ in fields)
+    supplemental_sheets["Salud"][1].extend([
+        ("health_plan", "Plan de salud"), ("disability", "Discapacidad"),
+        ("emergency_name", "Contacto de emergencia"), ("emergency_phone", "Teléfono de emergencia"),
+        ("emergency_relationship", "Parentesco del contacto de emergencia"),
+    ])
+    for sheet, fields in supplemental_sheets.values():
+        append_row(sheet, identifiers + [label for _, label in fields])
     for person in (
         Employee.objects.order_by("created_at")
-        .prefetch_related("accounts", "dependents")
+        .prefetch_related("accounts", "dependents", "family_members")
         .iterator(chunk_size=100)
     ):
         append_row(
@@ -157,7 +176,7 @@ def build_export():
                 person.pension_regime,
                 person.pension_commission,
                 person.cuspp,
-                "Sí" if person.essalud_vida else "No",
+                "" if person.essalud_vida is None else ("Sí" if person.essalud_vida else "No"),
                 "Sí" if person.disability else "No",
                 person.department,
                 person.province,
@@ -173,8 +192,20 @@ def build_export():
                 person.emergency_relationship,
                 person.emergency_phone,
                 person.review_note,
+                display_value(person.register_family),
             ],
         )
+        identity = [str(person.id), person.document_type, person.document_number, person.full_name]
+        for member in person.family_members.all():
+            values = [getattr(member, name) for name in family_fields]
+            append_row(family_sheet, identity + [str(member.id)] + [
+                display_value(value) if isinstance(value, bool) else value for value in values
+            ])
+        for sheet, fields in supplemental_sheets.values():
+            append_row(sheet, identity + [
+                display_value(value) if isinstance(value, (list, bool)) else value
+                for value in (getattr(person, name) for name, _ in fields)
+            ])
         for account in person.accounts.all():
             append_row(
                 accounts,

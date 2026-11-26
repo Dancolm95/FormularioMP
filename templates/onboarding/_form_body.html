@@ -21,6 +21,7 @@
         {% endfor %}
     </div>
 </section>
+{% if cts_form %}
 <section class="form-section">
     <div class="section-heading">
         <h2>Cuenta CTS</h2>
@@ -32,6 +33,7 @@
         {% endfor %}
     </div>
 </section>
+{% endif %}
 <section class="form-section">
     <div class="section-heading">
         <h2>Derechohabientes</h2>
@@ -51,3 +53,27 @@
         {% include "onboarding/_dependent_card.html" with dep_form=dependents.empty_form number="" %}
     </template>
 </section>
+
+{% if supplemental_form.non_field_errors %}<div class="notice error">{{ supplemental_form.non_field_errors }}</div>{% endif %}
+{% for title, fields in supplemental_groups %}
+<section class="form-section supplemental-section" data-section="{{ title }}">
+    <div class="section-heading"><h2>{{ title }}</h2>
+    {% if title == "Datos familiares" %}<p>Registrar un familiar aquí no lo inscribe como derechohabiente.</p>{% endif %}
+    {% if title == "Vivienda y comunidad" %}<p>Estos datos corresponden al domicilio que indicó anteriormente.</p>{% endif %}
+    </div>
+    <div class="field-grid">
+        {% for field in fields %}{% include "onboarding/_field.html" with field=field %}{% endfor %}
+        {% if title == "Datos de salud" %}{% include "onboarding/_field.html" with field=employee_form.disability %}{% endif %}
+    </div>
+    {% if title == "Economía" %}<p id="expense-total" role="status" aria-live="polite">Ambos porcentajes deben sumar 100 %.</p>{% endif %}
+    {% if title == "Datos familiares" %}
+    <div id="family-block">
+        {{ family_members.management_form }}
+        {% if family_members.non_form_errors %}<div class="notice error">{{ family_members.non_form_errors }}</div>{% endif %}
+        <div id="family-forms">{% for member_form in family_members %}{% include "onboarding/_family_card.html" with member_form=member_form number=forloop.counter %}{% endfor %}</div>
+        <button class="button secondary" type="button" id="add-family">Agregar familiar</button>
+        <template id="family-template">{% include "onboarding/_family_card.html" with member_form=family_members.empty_form %}</template>
+    </div>
+    {% endif %}
+</section>
+{% endfor %}

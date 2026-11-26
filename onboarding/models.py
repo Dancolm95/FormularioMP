@@ -69,7 +69,7 @@ class Employee(models.Model):
     pension_regime = models.CharField(max_length=90)
     pension_commission = models.CharField(max_length=30, blank=True)
     cuspp = models.CharField(max_length=30, blank=True)
-    essalud_vida = models.BooleanField()
+    essalud_vida = models.BooleanField(null=True, blank=True)
     disability = models.BooleanField()
     department = models.CharField(max_length=80)
     province = models.CharField(max_length=80)
@@ -84,6 +84,47 @@ class Employee(models.Model):
     emergency_name = models.CharField(max_length=180)
     emergency_relationship = models.CharField(max_length=80)
     emergency_phone = models.CharField(max_length=24)
+    form_version = models.PositiveSmallIntegerField(default=1)
+    register_family = models.BooleanField(null=True, blank=True)
+    has_conditions = models.BooleanField(null=True, blank=True)
+    health_conditions = models.JSONField(default=list, blank=True)
+    conditions_detail = models.CharField(max_length=1000, blank=True)
+    has_allergies = models.BooleanField(null=True, blank=True)
+    allergies_detail = models.CharField(max_length=1000, blank=True)
+    has_infections = models.BooleanField(null=True, blank=True)
+    infections_detail = models.CharField(max_length=1000, blank=True)
+    has_operations = models.BooleanField(null=True, blank=True)
+    operations_detail = models.CharField(max_length=1000, blank=True)
+    has_treatment = models.BooleanField(null=True, blank=True)
+    treatment_detail = models.CharField(max_length=1000, blank=True)
+    height_cm = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    weight_kg = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    blood_group = models.CharField(max_length=180, blank=True)
+    disability_detail = models.CharField(max_length=1000, blank=True)
+    housing_type = models.CharField(max_length=180, blank=True)
+    housing_type_detail = models.CharField(max_length=1000, blank=True)
+    housing_zone = models.CharField(max_length=180, blank=True)
+    housing_zone_detail = models.CharField(max_length=1000, blank=True)
+    housing_services = models.JSONField(default=list, blank=True)
+    housing_materials = models.JSONField(default=list, blank=True)
+    housing_materials_detail = models.CharField(max_length=1000, blank=True)
+    community_problems = models.JSONField(default=list, blank=True)
+    community_problems_detail = models.CharField(max_length=1000, blank=True)
+    income_contributors = models.JSONField(default=list, blank=True)
+    income_contributors_detail = models.CharField(max_length=1000, blank=True)
+    business_income = models.BooleanField(null=True, blank=True)
+    fixed_expenses = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    variable_expenses = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    social_club = models.BooleanField(null=True, blank=True)
+    social_club_name = models.CharField(max_length=180, blank=True)
+    sports_club = models.BooleanField(null=True, blank=True)
+    sports_club_name = models.CharField(max_length=180, blank=True)
+    political_group = models.BooleanField(null=True, blank=True)
+    political_group_name = models.CharField(max_length=180, blank=True)
+    community_role = models.BooleanField(null=True, blank=True)
+    community_role_name = models.CharField(max_length=180, blank=True)
+    community_position = models.CharField(max_length=180, blank=True)
+    leisure_activities = models.CharField(max_length=1000, blank=True)
     review_note = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -231,3 +272,26 @@ class ReviewEvent(models.Model):
 class RateLimitAttempt(models.Model):
     key = models.CharField(max_length=64, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+
+class FamilyMember(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="family_members")
+    relationship = models.CharField(max_length=180)
+    relationship_detail = models.CharField(max_length=1000, blank=True)
+    full_name = models.CharField(max_length=180)
+    occupation = models.CharField(max_length=1000, blank=True)
+    birth_date = models.DateField(null=True, blank=True)
+    lives_with_employee = models.BooleanField()
+    financially_dependent = models.BooleanField()
+
+    class Meta:
+        ordering = ["id"]
+
+    @property
+    def age(self):
+        if not self.birth_date:
+            return None
+        from django.utils import timezone
+        today = timezone.localdate()
+        return today.year - self.birth_date.year - ((today.month, today.day) < (self.birth_date.month, self.birth_date.day))

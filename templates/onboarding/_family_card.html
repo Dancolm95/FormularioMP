@@ -1,0 +1,8 @@
+<div class="family-card dependent-card">
+    <div class="dependent-head"><h3>Familiar <span class="family-number">{{ number }}</span></h3><button class="button ghost remove-family" type="button">Quitar</button></div>
+    {% for hidden in member_form.hidden_fields %}{{ hidden }}{% endfor %}
+    {% if member_form.non_field_errors %}<div class="notice error">{{ member_form.non_field_errors }}</div>{% endif %}
+    <div class="field-grid">{% for field in member_form.visible_fields %}{% if field.name != "DELETE" %}{% include "onboarding/_field.html" with field=field %}{% endif %}{% endfor %}</div>
+    <p class="family-age" aria-live="polite">Edad: {% if member_form.instance.age != None %}{{ member_form.instance.age }} años{% else %}—{% endif %}</p>
+    <div class="hidden-delete">{{ member_form.DELETE }}</div>
+</div>

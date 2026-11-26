@@ -104,7 +104,8 @@ class CatalogLocationMixin:
 
 class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
     essalud_vida = forms.TypedChoiceField(
-        label="Aporta a EsSalud +Vida", choices=YES_NO, coerce=lambda x: x == "true"
+        label="Aporta a EsSalud +Vida", choices=YES_NO, coerce=lambda x: x == "true",
+        required=False, empty_value=None,
     )
     disability = forms.TypedChoiceField(
         label="En situación de discapacidad",
@@ -207,9 +208,12 @@ class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
         }
         widgets = {"email": forms.EmailInput(attrs={"autocomplete": "email"})}
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, public=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.setup_options()
+        for boolean_name in ('disability', 'essalud_vida'):
+            if isinstance(self.initial.get(boolean_name), bool):
+                self.initial[boolean_name] = 'true' if self.initial[boolean_name] else 'false'
         for name in (
             "education_level",
             "career",
@@ -220,9 +224,13 @@ class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
             "cuspp",
             "maternal_surname",
             "address_reference",
+            "health_plan",
         ):
             self.fields[name].required = False
         self.fields["document_number"].widget.attrs["autocomplete"] = "off"
+        if public:
+            for name in ("health_plan", "pension_commission", "cuspp", "essalud_vida"):
+                self.fields.pop(name)
 
     def clean_document_number(self):
         return validate_document(

@@ -1,6 +1,6 @@
 # Esquema PostgreSQL
 
-La fuente de verdad es la migración `onboarding/migrations/0001_initial.py`. `onboarding.sql` muestra el DDL PostgreSQL generado por `sqlmigrate`. Las tablas estándar `auth_user`, `django_session`, `django_migrations` y permisos se crean con `python manage.py migrate`.
+La fuente de verdad son las migraciones de `onboarding/migrations/`. `onboarding.sql` muestra el DDL PostgreSQL inicial generado por `sqlmigrate`. Las tablas estándar `auth_user`, `django_session`, `django_migrations` y permisos se crean con `python manage.py migrate`.
 
 ## Relaciones
 
@@ -30,3 +30,13 @@ La clave ajena de cuentas, derechohabientes e historial usa `ON DELETE CASCADE` 
 - La aprobación de un afiliado AFP requiere `cuspp` y `pension_commission`. La edición de un registro aprobado no puede eliminar esos datos mientras conserve AFP.
 - Nombre completo, edad y mes de cumpleaños se derivan de nombres y nacimiento. La edad se recalcula con la fecha actual de Lima.
 - El historial registra cambios y estados. Solo usuarios RR. HH. autenticados acceden a los datos y a la exportación.
+
+## Ampliación del formulario versión 2
+
+La migración `0002_employee_allergies_detail_employee_blood_group_and_more.py` agrega los apartados 4–9 sin modificar `0001_initial.py`. El SQL histórico `onboarding.sql` corresponde solo a la migración inicial; la fuente ejecutable del esquema completo son las migraciones Django.
+
+- `Employee.form_version` conserva 1 para registros anteriores; la vista pública asigna 2 en nuevos ingresos. No se inventan respuestas ni se cambian estados durante la migración.
+- `Employee` agrega los datos individuales familiares, de salud, vivienda, economía, relaciones sociales y ocio. Los Sí/No nuevos son booleanos anulables, las selecciones múltiples son JSON con listas, las medidas y porcentajes son decimales de dos posiciones y los textos admiten vacío para compatibilidad.
+- `onboarding_familymember`: UUID, FK `employee_id` con borrado en cascada, parentesco, detalle, nombre completo, ocupación, nacimiento opcional, convivencia y dependencia económica. La edad se calcula, no se almacena. Es independiente de `onboarding_dependent`.
+- La aplicación valida secciones y campos condicionales. Una sección anterior sin datos puede quedar pendiente; una sección iniciada debe cumplir sus reglas. La alta y la edición guardan colaborador, cuentas, familiares y derechohabientes dentro de una transacción.
+- El historial incluye todos los campos individuales y las altas, modificaciones y bajas de familiares. Se mantienen permisos y criterios de aprobación existentes.

@@ -64,6 +64,26 @@
                     <p>No se registraron derechohabientes.</p>
                 {% endfor %}
             </section>
+            {% for title, fields in supplemental_sections %}
+            <section class="panel">
+                <h2>{{ title }}</h2>
+                <dl class="supplemental-details">{% for label, value in fields %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+                {% if title == "Datos familiares" %}
+                {% for member in employee.family_members.all %}
+                <div class="item-row"><strong>{{ member.full_name }}</strong>
+                    <span>{{ member.relationship }}{% if member.relationship_detail %}: {{ member.relationship_detail }}{% endif %}</span>
+                    <span>Ocupación: {{ member.occupation|default:"Sin completar" }}</span>
+                    <span>Nacimiento: {{ member.birth_date|date:"d/m/Y"|default:"Sin completar" }} · Edad: {{ member.age|default_if_none:"Sin completar" }}</span>
+                    <span>Vive con usted: {{ member.lives_with_employee|yesno:"Sí,No" }} · Depende económicamente: {{ member.financially_dependent|yesno:"Sí,No" }}</span>
+                </div>{% empty %}<p>No hay familiares registrados.</p>{% endfor %}
+                {% endif %}
+                {% if title == "Datos de salud" %}
+                <p>En situación de discapacidad: {{ employee.disability|yesno:"Sí,No" }}</p>
+                <h3>Contacto de emergencia</h3>
+                <p>{{ employee.emergency_name }} · {{ employee.emergency_relationship }} · {{ employee.emergency_phone }}</p>
+                {% endif %}
+            </section>
+            {% endfor %}
             <section class="panel">
                 <h2>Historial</h2>
                 {% for event in employee.events.all %}

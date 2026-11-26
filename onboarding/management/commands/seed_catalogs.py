@@ -4,16 +4,17 @@ from pathlib import Path
 from django.core.management.base import BaseCommand
 
 from onboarding.models import CatalogOption, Location
+from onboarding.supplemental import CATALOGS
 
 
 class Command(BaseCommand):
-    help = "Carga los catálogos y ubicaciones derivados exclusivamente de la hoja Listas del Excel de referencia."
+    help = "Carga los catálogos y ubicaciones del Excel de referencia y de los apartados familiares y sociales."
 
     def handle(self, *args, **options):
         source = Path(__file__).resolve().parents[2] / "data" / "catalogs.json"
         data = json.loads(source.read_text(encoding="utf-8"))
         catalog_count = 0
-        for category, labels in data["catalogs"].items():
+        for category, labels in {**data["catalogs"], **CATALOGS}.items():
             CatalogOption.objects.filter(category=category).exclude(
                 label__in=labels
             ).update(active=False)

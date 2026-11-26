@@ -49,6 +49,23 @@ Las pruebas usan una base PostgreSQL temporal creada por Django. Se usan mocks p
 
 - Las sesiones de RR. HH. terminan tras 12 horas desde el ingreso o 30 minutos sin actividad. Las contraseñas se guardan como hash Argon2; no se vencen ni se almacenan en texto claro.
 - Para cambiar una contraseña: `docker compose run --rm -it web python manage.py changepassword NOMBRE_USUARIO`.
-- La aprobación exige CUSPP y comisión si el régimen contiene `AFP`. La cuenta de sueldo, incluido CCI, es obligatoria para el envío. CTS y estudios son opcionales. Los derechohabientes son opcionales y pueden ser varios.
+- El formulario público solicita únicamente régimen pensionario en la sección Pensión; no solicita plan de salud, EsSalud +Vida, CUSPP, comisión AFP ni cuenta CTS. La aprobación exige CUSPP y comisión si el régimen contiene `AFP`; RR. HH. puede completarlos al editar. La cuenta de sueldo, incluido CCI, es obligatoria para el envío. Estudios y derechohabientes son opcionales. Los datos de CTS existentes se conservan para la gestión interna.
 - Los números de documento, cuenta y CCI se guardan como texto para conservar ceros iniciales. La edad y el mes de cumpleaños se calculan al consultar o exportar; no se guardan como columnas fijas.
 - El Excel descargado incluye hojas `Colaboradores`, `Cuentas` y `Derechohabientes`, estados y claves internas. No usa fórmulas del archivo de referencia.
+
+## Actualización del formulario con los puntos 4 al 9
+
+El formulario incorpora familiares independientes de derechohabientes, salud, vivienda y comunidad, economía, relaciones sociales y ocio. No incluye el punto 10, firma, huella ni aceptación. Las reglas completas están en `docs/fields.md`.
+
+Después de construir la nueva imagen y antes de atender registros con ella, ejecutar:
+
+```sh
+docker compose build web
+docker compose run --rm web python manage.py migrate --noinput
+docker compose run --rm web python manage.py seed_catalogs
+docker compose up -d web
+```
+
+La migración conserva los registros anteriores con `form_version=1` y mantiene sus estados. RR. HH. puede completarlos por sección; las secciones nuevas aún sin responder no bloquean las correcciones de datos previos. El formulario público crea registros versión 2 con todos los nuevos apartados obligatorios según sus reglas. No hay nuevos bloqueos de aprobación.
+
+El Excel conserva sus tres hojas originales y agrega `Familiares`, `Salud`, `Vivienda y comunidad`, `Economía` y `Relaciones sociales`; esta última incluye ocio. La declaración de registro de familiares se agrega como última columna de `Colaboradores`. Las otras columnas existentes conservan su posición.
