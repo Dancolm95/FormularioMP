@@ -1,0 +1,26 @@
+{% extends "onboarding/base.html" %}
+{% block title %}Nuevo registro{% endblock %}
+{% block content %}
+    <div class="page-intro">
+        <span class="eyebrow">NUEVO INGRESO</span>
+        <h1>Datos del colaborador</h1>
+        <p>Complete la información solicitada. Los campos con * son obligatorios. RR. HH. revisará el envío antes de aprobarlo.</p>
+    </div>
+    <form method="post" class="main-form" novalidate>
+        {% csrf_token %}
+        {% if employee_form.non_field_errors %}
+            <div class="notice error">{{ employee_form.non_field_errors }}</div>
+        {% endif %}
+        {% if salary_form.non_field_errors %}
+            <div class="notice error">{{ salary_form.non_field_errors }}</div>
+        {% endif %}
+        {% if cts_form.non_field_errors %}
+            <div class="notice error">{{ cts_form.non_field_errors }}</div>
+        {% endif %}
+        {% include "onboarding/_form_body.html" %}
+        <div class="form-actions">
+            <p>Revise sus datos antes de enviar. Las correcciones posteriores se gestionan con RR. HH.</p>
+            <button class="button primary" type="submit">Enviar registro</button>
+        </div>
+    </form>
+{% endblock %}

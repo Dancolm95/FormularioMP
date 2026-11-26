@@ -1,0 +1,65 @@
+{% extends "onboarding/base.html" %}
+{% block title %}Panel RR. HH.{% endblock %}
+{% block content %}
+    <div class="page-intro split">
+        <div>
+            <span class="eyebrow">PANEL RR. HH.</span>
+            <h1>Registros de ingreso</h1>
+            <p>Revise, corrija y apruebe la información enviada.</p>
+        </div>
+        <a class="button primary" href="{% url 'export_xlsx' %}">Descargar Excel</a>
+    </div>
+    <div class="toolbar">
+        <form method="get" class="filters">
+            <input type="search"
+                   name="q"
+                   value="{{ query }}"
+                   placeholder="Buscar nombre o documento">
+            <select name="estado">
+                <option value="">Todos los estados</option>
+                {% for value, label in view_statuses %}
+                    <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <button class="button secondary" type="submit">Buscar</button>
+        </form>
+        <span>{{ total }} registros</span>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Colaborador</th>
+                    <th>Documento</th>
+                    <th>Fecha de envío</th>
+                    <th>Estado</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in items %}
+                    <tr>
+                        <td>
+                            <strong>{{ item.full_name }}</strong>
+                        </td>
+                        <td>{{ item.document_type }} · {{ item.document_number }}</td>
+                        <td>{{ item.created_at|date:'d/m/Y H:i' }}</td>
+                        <td>
+                            <span class="badge {{ item.status }}">{{ item.get_status_display }}</span>
+                        </td>
+                        <td>
+                            <a href="{% url 'rrhh_detail' item.pk %}">Revisar</a>
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="5" class="empty">No se encontraron registros.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if total > 200 %}
+        <p class="muted">Se muestran los primeros 200 resultados. Use la búsqueda para encontrar otro registro.</p>
+    {% endif %}
+{% endblock %}

@@ -1,0 +1,45 @@
+# Formulario de alta de colaboradores
+
+Aplicación Django para registrar nuevos colaboradores desde un ordenador. El formulario público solo crea solicitudes. RR. HH. revisa, corrige, observa o aprueba desde `/rrhh/` y descarga un Excel con todos los estados.
+
+## Desarrollo local
+
+Requiere Docker Compose. El archivo de referencia con datos históricos **no** forma parte de la aplicación; solo se incluyeron catálogos y ubicaciones derivados de su hoja `Listas`.
+
+```sh
+cp .env.example .env
+docker compose build
+docker compose up -d db
+docker compose run --rm web python manage.py migrate --noinput
+docker compose run --rm web python manage.py seed_catalogs
+docker compose run --rm -it web python manage.py create_hr_user rrhh
+docker compose up -d web
+```
+
+Abrir `http://localhost:8000/registro/` para el formulario y `http://localhost:8000/rrhh/` para el panel. Los valores de `.env.example` sirven **solo** para desarrollo; sustituir secretos y contraseñas antes de usar el sistema con datos reales.
+
+## Pruebas
+
+```sh
+docker compose run --rm web python manage.py test onboarding
+docker compose run --rm web python manage.py check
+```
+
+Las pruebas usan una base PostgreSQL temporal creada por Django. Se usan mocks para el reloj en los casos de vencimiento de sesión. El Excel exportado se abre y comprueba durante las pruebas. La base local de desarrollo no recibe registros históricos.
+
+## Entrega al equipo de despliegue
+
+- `onboarding/migrations/0001_initial.py` es la definición ejecutable de las tablas propias. `docs/onboarding.sql` es una fotografía SQL para inspección; depende de las tablas `auth_user` creadas por las migraciones estándar de Django. **No ejecutar ese SQL además de `migrate`**.
+- `docs/schema.md` describe relaciones, restricciones y reglas de negocio. `docs/fields.md` muestra el tratamiento de cada grupo de columnas del Excel. `onboarding/data/catalogs.json` contiene únicamente opciones y ubicaciones, sin registros personales históricos.
+- Construir la imagen con el `Dockerfile`, configurar variables según `.env.example`, ejecutar `migrate` y `seed_catalogs`, crear cuentas RR. HH. con `create_hr_user`, y exponer la aplicación por HTTPS a través del proxy del servidor.
+- En producción: `DJANGO_DEBUG=0`, secreto y contraseña PostgreSQL aleatorios, `DJANGO_ALLOWED_HOSTS` con el dominio, `DJANGO_CSRF_TRUSTED_ORIGINS` con la URL HTTPS y `DJANGO_SECURE_SSL_REDIRECT=1`. Si el proxy **sobrescribe** `X-Forwarded-Proto` y `X-Forwarded-For`, configurar `DJANGO_TRUST_PROXY=1`; de otro modo dejarlo en `0`.
+- Configurar copias periódicas de PostgreSQL y probar una restauración antes de la puesta en producción. Programar `python manage.py cleanup_attempts` diariamente para eliminar registros de limitación de intentos antiguos. Ejecutar `python manage.py check --deploy` con los valores de producción.
+- Los archivos estáticos se incorporan a la imagen durante `collectstatic` y se sirven con WhiteNoise. El contenedor `web` escucha en el puerto 8000; `compose.yaml` lo vincula solo a `127.0.0.1` para usar un proxy HTTPS delante.
+
+## Operación
+
+- Las sesiones de RR. HH. terminan tras 12 horas desde el ingreso o 30 minutos sin actividad. Las contraseñas se guardan como hash Argon2; no se vencen ni se almacenan en texto claro.
+- Para cambiar una contraseña: `docker compose run --rm -it web python manage.py changepassword NOMBRE_USUARIO`.
+- La aprobación exige CUSPP y comisión si el régimen contiene `AFP`. La cuenta de sueldo, incluido CCI, es obligatoria para el envío. CTS y estudios son opcionales. Los derechohabientes son opcionales y pueden ser varios.
+- Los números de documento, cuenta y CCI se guardan como texto para conservar ceros iniciales. La edad y el mes de cumpleaños se calculan al consultar o exportar; no se guardan como columnas fijas.
+- El Excel descargado incluye hojas `Colaboradores`, `Cuentas` y `Derechohabientes`, estados y claves internas. No usa fórmulas del archivo de referencia.

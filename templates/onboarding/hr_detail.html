@@ -1,0 +1,117 @@
+{% extends "onboarding/base.html" %}
+{% block title %}Revisión de colaborador{% endblock %}
+{% block content %}
+    <div class="page-intro split">
+        <div>
+            <a class="back" href="{% url 'rrhh_list' %}">← Volver a registros</a>
+            <h1>{{ employee.full_name }}</h1>
+            <p>{{ employee.document_type }} {{ employee.document_number }} · Enviado {{ employee.created_at|date:'d/m/Y H:i' }}</p>
+        </div>
+        <a class="button secondary" href="{% url 'rrhh_edit' employee.pk %}">Editar datos</a>
+    </div>
+    <div class="detail-layout">
+        <div>
+            <section class="panel">
+                <h2>Resumen</h2>
+                <div class="summary-grid">
+                    <div>
+                        <small>Estado</small>
+                        <span class="badge {{ employee.status }}">{{ employee.get_status_display }}</span>
+                    </div>
+                    <div>
+                        <small>Teléfono</small>
+                        <strong>{{ employee.phone }}</strong>
+                    </div>
+                    <div>
+                        <small>Correo</small>
+                        <strong>{{ employee.email }}</strong>
+                    </div>
+                    <div>
+                        <small>Plan de salud</small>
+                        <strong>{{ employee.health_plan }}</strong>
+                    </div>
+                    <div>
+                        <small>Régimen pensionario</small>
+                        <strong>{{ employee.pension_regime }}</strong>
+                    </div>
+                    <div>
+                        <small>CUSPP / comisión</small>
+                        <strong>{{ employee.cuspp|default:'Pendiente' }} / {{ employee.pension_commission|default:'Pendiente' }}</strong>
+                    </div>
+                </div>
+            </section>
+            <section class="panel">
+                <h2>Cuentas de pago</h2>
+                {% for account in employee.accounts.all %}
+                    <div class="item-row">
+                        <strong>{{ account.get_kind_display }}</strong>
+                        <span>{{ account.bank }} · {{ account.account_type }} · {{ account.currency }}</span>
+                        <small>Cuenta {{ account.account_number }} · CCI {{ account.cci }}</small>
+                    </div>
+                {% empty %}
+                    <p>No hay cuentas registradas.</p>
+                {% endfor %}
+            </section>
+            <section class="panel">
+                <h2>Derechohabientes</h2>
+                {% for dep in employee.dependents.all %}
+                    <div class="item-row">
+                        <strong>{{ dep.full_name }}</strong>
+                        <span>{{ dep.relationship }} · {{ dep.document_type }} {{ dep.document_number }}</span>
+                        <small>{{ dep.supporting_document }}</small>
+                    </div>
+                {% empty %}
+                    <p>No se registraron derechohabientes.</p>
+                {% endfor %}
+            </section>
+            <section class="panel">
+                <h2>Historial</h2>
+                {% for event in employee.events.all %}
+                    <div class="event">
+                        <strong>{{ event.action|capfirst }}</strong>
+                        <span>{{ event.created_at|date:'d/m/Y H:i' }} · {{ event.actor.username|default:'Formulario público' }}</span>
+                        {% if event.changes.nota %}
+                            <p>{{ event.changes.nota }}</p>
+                        {% endif %}
+                        {% if event.changes %}
+                            <details>
+                                <summary>Ver cambios</summary>
+                                {% for field, values in event.changes.items %}
+                                    {% if field != "nota" %}
+                                        <div class="change-row">
+                                            <b>{{ field|capfirst }}</b>
+                                            <div>Antes: {{ values.antes|default:'—' }}</div>
+                                            <div>Después: {{ values.después|default:'—' }}</div>
+                                        </div>
+                                    {% endif %}
+                                {% endfor %}
+                            </details>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+            </section>
+        </div>
+        <aside class="panel status-panel">
+            <h2>Revisión</h2>
+            <p>Puede observar el envío o aprobarlo cuando la información esté completa.</p>
+            {% if employee.is_afp and not employee.cuspp or employee.is_afp and not employee.pension_commission %}
+                <div class="notice warning">Complete CUSPP y comisión AFP antes de aprobar.</div>
+            {% endif %}
+            <form method="post" action="{% url 'rrhh_status' employee.pk %}">
+                {% csrf_token %}
+                <label for="status">Estado</label>
+                <select id="status" name="status">
+                    <option value="pendiente"
+                            {% if employee.status == 'pendiente' %}selected{% endif %}>Pendiente</option>
+                    <option value="observado"
+                            {% if employee.status == 'observado' %}selected{% endif %}>Observado</option>
+                    <option value="aprobado"
+                            {% if employee.status == 'aprobado' %}selected{% endif %}>Aprobado</option>
+                </select>
+                <label for="note">Nota de revisión</label>
+                <textarea id="note" name="note" rows="6">{{ employee.review_note }}</textarea>
+                <button class="button primary full" type="submit">Guardar estado</button>
+            </form>
+        </aside>
+    </div>
+{% endblock %}
