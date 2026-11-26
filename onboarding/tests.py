@@ -6,8 +6,8 @@ from django.test import TestCase
 from django.urls import reverse
 from openpyxl import load_workbook
 
+from .exporting import safe_excel
 from .models import CatalogOption, Employee, Location, ReviewEvent
-from .views import safe_excel
 
 
 class RegistrationFlowTests(TestCase):

@@ -2,6 +2,15 @@
 
 Aplicación Django para registrar nuevos colaboradores desde un ordenador. El formulario público solo crea solicitudes. RR. HH. revisa, corrige, observa o aprueba desde `/rrhh/` y descarga un Excel con todos los estados.
 
+## Organización del código
+
+- `onboarding/models.py`: tablas y relaciones de PostgreSQL.
+- `onboarding/forms.py`: campos y validaciones del formulario.
+- `onboarding/views.py`: envío público y flujo de RR. HH.
+- `onboarding/exporting.py`: generación del Excel.
+- `templates/onboarding/`: pantallas y componentes reutilizables; `static/`: estilos e interacción de ubicaciones y derechohabientes.
+- `onboarding/tests.py`: pruebas de registro, revisión, sesiones y exportación.
+
 ## Desarrollo local
 
 Requiere Docker Compose. El archivo de referencia con datos históricos **no** forma parte de la aplicación; solo se incluyeron catálogos y ubicaciones derivados de su hoja `Listas`.

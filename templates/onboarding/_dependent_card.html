@@ -1,0 +1,15 @@
+<div class="dependent-card">
+    <div class="dependent-head">
+        <h3>Derechohabiente <span class="dependent-number">{{ number }}</span></h3>
+        <button class="button ghost remove-dependent" type="button">Quitar</button>
+    </div>
+    {% for hidden in dep_form.hidden_fields %}{{ hidden }}{% endfor %}
+    <div class="field-grid">
+        {% for field in dep_form.visible_fields %}
+            {% if field.name != "DELETE" %}
+                {% include "onboarding/_field.html" with field=field %}
+            {% endif %}
+        {% endfor %}
+    </div>
+    <div class="hidden-delete">{{ dep_form.DELETE }}</div>
+</div>
