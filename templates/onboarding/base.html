@@ -4,25 +4,24 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{% block title %}Registro de colaboradores{% endblock %} · MP</title>
+        <meta name="theme-color" content="#2565db">
+        <title>{% block title %}Registro de colaboradores{% endblock %} · MP360</title>
+        <link rel="icon" type="image/x-icon" href="{% static 'brand/favicon.ico' %}?v=2">
+        <link rel="icon" type="image/png" sizes="32x32" href="{% static 'brand/favicon-32x32.png' %}?v=2">
+        <link rel="icon" type="image/png" sizes="16x16" href="{% static 'brand/favicon-16x16.png' %}?v=2">
         <link rel="stylesheet" href="{% static 'app.css' %}">
     </head>
     <body>
         <header class="site-header">
             <div class="shell header-inner">
-                <a class="brand" href="{% url 'home' %}">
-                    <span class="brand-mark">MP</span>
-                    <span>Registro de colaboradores</span>
-                </a>
-                {% if request.user.is_authenticated and request.user.is_staff %}
-                    <nav class="header-nav">
-                        <a href="{% url 'rrhh_list' %}">Panel RR. HH.</a>
-                        <form action="{% url 'rrhh_logout' %}" method="post">
-                            {% csrf_token %}
-                            <button class="link-button" type="submit">Cerrar sesión</button>
-                        </form>
-                    </nav>
-                {% endif %}
+                {% block header_brand %}
+                    <div class="brand">
+                        <img class="brand-logo" src="{% static 'brand/mp360-logo.svg' %}" alt="MP360" width="112" height="50">
+                        <span class="brand-divider" aria-hidden="true"></span>
+                        <span class="brand-label">Registro de colaboradores</span>
+                    </div>
+                {% endblock %}
+                {% block header_navigation %}{% endblock %}
             </div>
         </header>
         <main class="shell">
@@ -35,8 +34,14 @@
             {% endif %}
             {% block content %}{% endblock %}
         </main>
-        <footer class="site-footer shell">
-            Información para el registro de nuevos colaboradores
+        <footer class="site-footer">
+            <div class="shell site-footer__inner">
+                <span class="site-footer__brand">
+                    <img src="{% static 'brand/mp360-footer.png' %}" alt="MP 360" width="68" height="30">
+                </span>
+                <p class="site-footer__tagline">Un nuevo sistema que <strong>unifica, planifica y ejecuta.</strong></p>
+                <span class="site-footer__rights">© {% now "Y" %} Manpower SAC. Derechos Reservados</span>
+            </div>
         </footer>
         <script src="{% static 'app.js' %}" defer></script>
     </body>

@@ -1,19 +1,32 @@
-{% extends "onboarding/base.html" %}
+{% extends "onboarding/hr_base.html" %}
+{% load static %}
 {% block title %}Acceso RR. HH.{% endblock %}
+{% block header_brand %}
+    <div class="brand">
+        <img class="brand-logo" src="{% static 'brand/mp360-logo.svg' %}" alt="MP360" width="112" height="50">
+    </div>
+{% endblock %}
 {% block content %}
-    <div class="login-card">
-        <span class="eyebrow">ÁREA PRIVADA</span>
-        <h1>Acceso RR. HH.</h1>
-        <p>Ingrese con su usuario autorizado.</p>
-        <form method="post" novalidate>
-            {% csrf_token %}
-            {% if form.non_field_errors %}
-                <div class="notice error">Usuario o contraseña incorrectos.</div>
-            {% endif %}
-            {% for field in form %}
-                {% include "onboarding/_field.html" with field=field %}
-            {% endfor %}
-            <button type="submit" class="button primary full">Ingresar</button>
-        </form>
+    <div class="login-layout">
+        <div class="login-showcase">
+            <span class="eyebrow">ESPACIO DE TRABAJO · MP360</span>
+            <h2>Gestión de ingresos de personal</h2>
+            <p>Revise los registros enviados por los nuevos colaboradores y gestione su aprobación desde un solo lugar.</p>
+        </div>
+        <div class="login-card">
+            <span class="eyebrow">ÁREA PRIVADA</span>
+            <h1>Acceso RR. HH.</h1>
+            <p>Ingrese con su usuario autorizado.</p>
+            <form method="post" novalidate>
+                {% csrf_token %}
+                {% if form.non_field_errors %}
+                    <div class="notice error">Usuario o contraseña incorrectos.</div>
+                {% endif %}
+                {% for field in form %}
+                    {% include "onboarding/_field.html" with field=field %}
+                {% endfor %}
+                <button type="submit" class="button primary full">Ingresar</button>
+            </form>
+        </div>
     </div>
 {% endblock %}

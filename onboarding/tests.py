@@ -137,6 +137,46 @@ class RegistrationFlowTests(TestCase):
         self.assertEqual(person.dependents.count(), 1)
         self.assertEqual(ReviewEvent.objects.filter(employee=person).count(), 1)
 
+    def test_public_and_hr_navigation_are_separate(self):
+        person = self.create_registration()
+        self.client.force_login(self.staff)
+        for name in ("register", "thanks"):
+            response = self.client.get(reverse(name))
+            self.assertNotContains(response, 'href="/rrhh/')
+            self.assertNotContains(response, 'action="/rrhh/')
+        for name, args in (
+            ("rrhh_list", []),
+            ("rrhh_detail", [person.pk]),
+            ("rrhh_edit", [person.pk]),
+        ):
+            response = self.client.get(reverse(name, args=args))
+            self.assertEqual(response.status_code, 200)
+            self.assertNotContains(response, 'href="/registro/')
+            self.assertNotContains(response, 'href="/"')
+            self.assertContains(response, 'href="/rrhh/"')
+        self.client.logout()
+        response = self.client.get(reverse("rrhh_login"))
+        self.assertNotContains(response, 'href="/registro/')
+        self.assertNotContains(response, 'href="/"')
+
+    def test_hr_routes_require_staff_access(self):
+        person = self.create_registration()
+        ordinary_user = get_user_model().objects.create_user(username="colaborador")
+        for user in (None, ordinary_user):
+            if user:
+                self.client.force_login(user)
+            for name, args, method in (
+                ("rrhh_list", [], "get"),
+                ("rrhh_detail", [person.pk], "get"),
+                ("rrhh_edit", [person.pk], "get"),
+                ("rrhh_edit", [person.pk], "post"),
+                ("rrhh_status", [person.pk], "post"),
+                ("export_xlsx", [], "get"),
+            ):
+                response = getattr(self.client, method)(reverse(name, args=args))
+                self.assertEqual(response.status_code, 302)
+                self.assertTrue(response.url.startswith(reverse("rrhh_login")))
+
     def test_multiple_dependents_and_visible_hr_pages(self):
         data = self.payload(with_dependent=True)
         data["dep-TOTAL_FORMS"] = "2"

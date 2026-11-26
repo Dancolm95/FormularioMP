@@ -1,9 +1,17 @@
+from django.shortcuts import redirect
+from django.templatetags.static import static
 from django.urls import path
 
 from onboarding import views
 
+
+def favicon(_request):
+    return redirect(f"{static('brand/favicon.ico')}?v=2")
+
+
 urlpatterns = [
     path("", views.home, name="home"),
+    path("favicon.ico", favicon, name="favicon"),
     path("registro/", views.register, name="register"),
     path("registro/gracias/", views.thanks, name="thanks"),
     path("ubicaciones/", views.locations, name="locations"),

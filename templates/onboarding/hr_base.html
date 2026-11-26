@@ -1,0 +1,20 @@
+{% extends "onboarding/base.html" %}
+{% load static %}
+{% block header_brand %}
+    <a class="brand" href="{% url 'rrhh_list' %}">
+        <img class="brand-logo" src="{% static 'brand/mp360-logo.svg' %}" alt="MP360" width="112" height="50">
+        <span class="brand-divider" aria-hidden="true"></span>
+        <span class="brand-label">Panel RR. HH.</span>
+    </a>
+{% endblock %}
+{% block header_navigation %}
+    {% if request.user.is_authenticated and request.user.is_staff %}
+        <nav class="header-nav" aria-label="Navegación RR. HH.">
+            <a href="{% url 'rrhh_list' %}">Panel RR. HH.</a>
+            <form action="{% url 'rrhh_logout' %}" method="post">
+                {% csrf_token %}
+                <button class="link-button" type="submit">Cerrar sesión</button>
+            </form>
+        </nav>
+    {% endif %}
+{% endblock %}
