@@ -7,9 +7,10 @@ from django.utils import timezone
 from .forms import YES_NO, catalog_choices
 from .models import Employee, FamilyMember
 from .supplemental import DEPENDENCIES, EXCLUSIVE, FIELDS, OPTIONAL, SECTIONS
+from .validators import InputRulesMixin, MEASURE_LIMITS
 
 
-class SupplementalForm(forms.ModelForm):
+class SupplementalForm(InputRulesMixin, forms.ModelForm):
     class Meta:
         model = Employee
         fields = [name for name, _, _ in FIELDS]
@@ -29,8 +30,9 @@ class SupplementalForm(forms.ModelForm):
                 field = (forms.MultipleChoiceField(choices=choices[1:], widget=forms.CheckboxSelectMultiple, required=False)
                          if kind == 'multi' else forms.ChoiceField(choices=choices, required=False))
             elif kind in ('measure', 'percent'):
-                field = forms.DecimalField(max_digits=7, decimal_places=2, min_value=Decimal('0.01') if kind == 'measure' else Decimal('0'),
-                                           max_value=Decimal('100') if kind == 'percent' else None, required=False,
+                minimum, maximum = MEASURE_LIMITS[name] if kind == 'measure' else (0, 100)
+                field = forms.DecimalField(max_digits=7, decimal_places=2, min_value=Decimal(minimum),
+                                           max_value=Decimal(maximum), required=False,
                                            widget=forms.NumberInput(attrs={'step': '0.01'}))
             else:
                 field = forms.CharField(max_length=1000 if kind == 'text' else 180, required=False,
@@ -42,6 +44,9 @@ class SupplementalForm(forms.ModelForm):
                 if name not in OPTIONAL:
                     field.widget.attrs['data-conditionally-required'] = 'true'
             self.fields[name] = field
+            if kind == 'measure':
+                field.help_text = f"Entre {minimum} y {maximum}; hasta dos decimales."
+        self.configure_input_rules()
         self.fields['fixed_expenses'].help_text = 'Alimentación, alquiler, servicios y educación. Ambos porcentajes deben sumar 100 %.'
         self.fields['variable_expenses'].help_text = 'Deudas, salud, movilidad, viajes, etc. Ambos porcentajes deben sumar 100 %.'
         self.fields['leisure_activities'].help_text = 'Por ejemplo: deporte, lectura, música, baile, cine, manualidades o actividades familiares. Si no realiza actividades, escriba «Ninguna».'
@@ -58,6 +63,9 @@ class SupplementalForm(forms.ModelForm):
                         self.fields[name].required = True
         if self.instance.form_version < 2:
             self.fields['register_family'].help_text = 'Registro anterior: puede dejar una sección nueva sin completar. Si la inicia, complete sus campos obligatorios.'
+        for field in self.fields.values():
+            if isinstance(field, forms.MultipleChoiceField) and field.required:
+                field.widget.attrs['data-min-selection'] = 'true'
 
     def groups(self):
         return [(title, [self[name] for name, _, _ in fields]) for title, fields in SECTIONS]
@@ -86,7 +94,7 @@ class SupplementalForm(forms.ModelForm):
         return data
 
 
-class FamilyMemberForm(forms.ModelForm):
+class FamilyMemberForm(InputRulesMixin, forms.ModelForm):
     relationship = forms.ChoiceField(label='Parentesco')
     lives_with_employee = forms.TypedChoiceField(label='¿Vive con usted?', choices=YES_NO, coerce=lambda x: x == 'true')
     financially_dependent = forms.TypedChoiceField(label='¿Depende económicamente de usted?', choices=YES_NO, coerce=lambda x: x == 'true')
@@ -106,6 +114,7 @@ class FamilyMemberForm(forms.ModelForm):
         self.fields['relationship'].choices = catalog_choices('family_relationship')
         self.fields['relationship_detail'].widget.attrs.update({'data-depends-on': 'relationship', 'data-depends-value': 'Otro', 'data-conditionally-required': 'true'})
         self.fields['occupation'].help_text = 'Por ejemplo: estudiante, jubilado/a o trabajo del hogar.'
+        self.fields['birth_date'].widget.attrs['max'] = timezone.localdate().isoformat()
 
     def clean_birth_date(self):
         value = self.cleaned_data.get('birth_date')
@@ -120,6 +129,7 @@ class FamilyMemberForm(forms.ModelForm):
                 self.add_error('relationship_detail', 'Indique el parentesco.')
         else:
             data['relationship_detail'] = ''
+            self._errors.pop('relationship_detail', None)
         return data
 
 

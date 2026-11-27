@@ -622,7 +622,7 @@ class RegistrationFlowTests(TestCase):
     def test_supplemental_export_identifiers_lists_and_formula_protection(self):
         data = self.payload()
         data.update(self.family_payload())
-        data["family-0-full_name"] = "=Familia"
+        data["family-0-full_name"] = "Familia"
         data["supp-leisure_activities"] = "=Actividad"
         self.assertEqual(self.client.post(reverse("register"), data).status_code, 302)
         person = Employee.objects.get()
@@ -633,7 +633,7 @@ class RegistrationFlowTests(TestCase):
             self.assertEqual(book[name]["C2"].value, person.document_number)
             self.assertEqual(book[name]["C2"].data_type, "s")
         family = list(book["Familiares"].values)
-        self.assertEqual(dict(zip(family[0], family[1]))["Nombre familiar"], "'=Familia")
+        self.assertEqual(dict(zip(family[0], family[1]))["Nombre familiar"], "Familia")
         social = list(book["Relaciones sociales"].values)
         self.assertEqual(social[1][-1], "'=Actividad")
         housing = list(book["Vivienda y comunidad"].values)

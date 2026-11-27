@@ -1,10 +1,13 @@
 import re
+from datetime import timedelta
 
 from django import forms
 from django.forms import inlineformset_factory
 from django.utils import timezone
 
 from .models import CatalogOption, Dependent, Employee, Location, PaymentAccount
+from .validators import (InputRulesMixin, birth_date_limits, configure_phone,
+                         validate_employee_birth_date, validate_phone)
 
 YES_NO = (("", "Seleccione"), ("true", "Sí"), ("false", "No"))
 
@@ -20,21 +23,14 @@ def catalog_choices(category):
 
 def validate_document(document_type, number):
     number = re.sub(r"\s+", "", (number or "")).upper()
-    if document_type == "DNI" and not re.fullmatch(r"\d{8}", number):
+    if document_type == "DNI" and not re.fullmatch(r"[0-9]{8}", number):
         raise forms.ValidationError("El DNI debe tener 8 dígitos.")
     if document_type != "DNI" and not re.fullmatch(r"[A-Z0-9-]{4,24}", number):
         raise forms.ValidationError("Ingrese un número de documento válido.")
     return number
 
 
-def validate_phone(value):
-    digits = re.sub(r"\D", "", value or "")
-    if len(digits) < 7:
-        raise forms.ValidationError("Ingrese un teléfono válido.")
-    return digits
-
-
-class CatalogLocationMixin:
+class CatalogLocationMixin(InputRulesMixin):
     catalog_fields = {}
 
     def setup_options(self):
@@ -84,13 +80,14 @@ class CatalogLocationMixin:
 
     def clean(self):
         data = super().clean()
-        if all(data.get(x) for x in ("department", "province", "district")):
-            if not Location.objects.filter(
-                department=data["department"],
-                province=data["province"],
-                district=data["district"],
-            ).exists():
-                self.add_error("district", "Seleccione una ubicación válida.")
+        location = {}
+        for name in ("department", "province", "district"):
+            value = data.get(name)
+            if not value:
+                break
+            location[name] = value
+            if not Location.objects.filter(**location).exists():
+                self.add_error(name, "Seleccione una ubicación válida.")
         for field, category in self.catalog_fields.items():
             value = data.get(field)
             if (
@@ -233,6 +230,13 @@ class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
         if public:
             for name in ("health_plan", "pension_commission", "cuspp", "essalud_vida"):
                 self.fields.pop(name)
+        for name in ("phone", "emergency_phone"):
+            configure_phone(self.fields[name])
+        earliest, latest = birth_date_limits()
+        self.fields["birth_date"].widget.attrs.update({"min": earliest.isoformat(), "max": latest.isoformat()})
+        self.fields["birth_date"].help_text = "Edad permitida: de 18 a 60 años cumplidos."
+        self.fields["graduation_year"].widget.attrs.update({"min": 1000, "max": timezone.localdate().year, "data-graduation-year": "true"})
+        self.fields["graduation_year"].help_text = "Cuatro dígitos, entre su año de nacimiento y el año actual."
 
     def clean_document_number(self):
         return validate_document(
@@ -242,8 +246,13 @@ class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
 
     def clean_birth_date(self):
         value = self.cleaned_data["birth_date"]
-        if value >= timezone.localdate():
-            raise forms.ValidationError("La fecha debe ser anterior a hoy.")
+        return validate_employee_birth_date(value)
+
+    def clean_graduation_year(self):
+        value = self.cleaned_data.get("graduation_year")
+        raw = self.data.get(self.add_prefix("graduation_year"), "").strip()
+        if value is not None and not re.fullmatch(r"[0-9]{4}", raw):
+            raise forms.ValidationError("Ingrese un año de cuatro dígitos.")
         return value
 
     def clean_phone(self):
@@ -263,6 +272,9 @@ class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        year, birth = data.get("graduation_year"), data.get("birth_date")
+        if year is not None and (year > timezone.localdate().year or (birth and year < birth.year)):
+            self.add_error("graduation_year", "El año de egreso debe estar entre su año de nacimiento y el año actual.")
         level = data.get("education_level")
         if not level and any(
             data.get(x)
@@ -300,7 +312,7 @@ class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
         return data
 
 
-class PaymentForm(forms.ModelForm):
+class PaymentForm(InputRulesMixin, forms.ModelForm):
     catalog_fields = {
         "bank": "bank",
         "account_type": "account_type",
@@ -328,6 +340,12 @@ class PaymentForm(forms.ModelForm):
                 field.required = False
         self.fields["account_number"].widget.attrs["inputmode"] = "numeric"
         self.fields["cci"].widget.attrs["inputmode"] = "numeric"
+        for name, pattern, message in (
+            ("account_number", "[0-9]{6,40}", "Ingrese entre 6 y 40 dígitos; conserve los ceros iniciales."),
+            ("cci", "[0-9]{20}", "El CCI debe tener exactamente 20 dígitos."),
+        ):
+            self.fields[name].widget.attrs.update({"pattern": pattern, "data-rule-message": message})
+            self.fields[name].help_text = message
 
     def clean(self):
         data = super().clean()
@@ -348,8 +366,9 @@ class PaymentForm(forms.ModelForm):
                 self.add_error(name, "Seleccione una opción válida.")
         for name in ("account_number", "cci"):
             value = data.get(name, "")
-            if value and not re.fullmatch(r"\d{6,40}", value):
-                self.add_error(name, "Use solo dígitos; conserve los ceros iniciales.")
+            pattern = r"[0-9]{20}" if name == "cci" else r"[0-9]{6,40}"
+            if value and not re.fullmatch(pattern, value):
+                self.add_error(name, self.fields[name].help_text)
         return data
 
     @property
@@ -420,6 +439,7 @@ class DependentForm(CatalogLocationMixin, forms.ModelForm):
         self.setup_options()
         self.fields["maternal_surname"].required = False
         self.fields["address_reference"].required = False
+        self.fields["birth_date"].widget.attrs["max"] = (timezone.localdate() - timedelta(days=1)).isoformat()
 
     def clean_document_number(self):
         return validate_document(

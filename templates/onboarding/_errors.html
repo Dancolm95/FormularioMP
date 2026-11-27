@@ -1,0 +1,9 @@
+        <div id="registration-errors" class="notice error" role="alert" tabindex="-1" {% if not registration_errors %}hidden{% endif %}>
+            <strong>{{ error_heading|default:"No se envió el registro." }} Falta completar o corregir el formulario.</strong>
+            <p>Revise los siguientes campos. Sus datos se conservan para que pueda corregirlos.</p>
+            <ul>
+                {% for target, label, message in registration_errors %}
+                    <li>{% if target %}<a href="#{{ target }}">{{ label }}: {{ message }}</a>{% else %}{{ label }}: {{ message }}{% endif %}</li>
+                {% endfor %}
+            </ul>
+        </div>

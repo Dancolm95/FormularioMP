@@ -1,10 +1,10 @@
 import hashlib
 import os
-import re
 import time
 from datetime import timedelta
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import user_passes_test
@@ -21,6 +21,7 @@ from .forms import DependentFormSet, EmployeeForm, PaymentForm
 from .models import Employee, Location, PaymentAccount, RateLimitAttempt, ReviewEvent
 from .supplemental_forms import SupplementalForm, FamilyMemberFormSet
 from .supplemental import review_sections
+from .validators import validate_phone
 
 EMPLOYEE_GROUPS = [
     (
@@ -139,7 +140,10 @@ def register(request):
         doc_number = "".join(
             request.POST.get("emp-document_number", "").upper().split()
         )
-        phone = re.sub(r"\D", "", request.POST.get("emp-phone", ""))
+        try:
+            phone = validate_phone(request.POST.get("emp-phone", ""))
+        except ValidationError:
+            phone = ""
         email = request.POST.get("emp-email", "").strip()
         duplicate = Q(pk__isnull=True)
         if doc_type and doc_number:
@@ -438,6 +442,11 @@ def hr_edit(request, pk):
             "supplemental_groups": supplemental_form.groups(),
             "family_members": family_members,
             "employee_groups": grouped_fields(employee_form),
+            "registration_errors": registration_errors(
+                [("Colaborador", employee_form), ("Cuenta de sueldo", salary_form),
+                 ("Cuenta CTS", cts_form), ("Información adicional", supplemental_form)],
+                [("Derechohabiente", dependents), ("Familiar", family_members)],
+            ) if request.method == "POST" else [],
         },
     )
 

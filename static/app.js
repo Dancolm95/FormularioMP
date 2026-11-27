@@ -1,23 +1,83 @@
 document.addEventListener("DOMContentLoaded", () => {
+  const registrationForm = document.querySelector(".main-form");
   const errorSummary = document.getElementById("registration-errors");
-  if (errorSummary) {
-    const registrationForm = errorSummary.closest("form");
-    if (!errorSummary.hidden) errorSummary.focus();
-    errorSummary.addEventListener("click", event => {
-      const link = event.target.closest('a[href^="#"]');
-      if (!link) return;
-      const field = document.getElementById(link.hash.slice(1));
-      if (field) {
-        event.preventDefault();
-        field.focus();
-        field.scrollIntoView({block: "center"});
+  const namePattern = /^[\p{L}\p{M} '\u2019-]+$/u;
+  const phonePattern = /^(?:\+51[ -]*)?9(?:[ -]*[0-9]){8}$/;
+  function validateField(field) {
+    if (!field.setCustomValidity) return;
+    field.setCustomValidity("");
+    let message = "";
+    const value = field.value.trim();
+    if (field.disabled || field.closest(".removed")) return;
+    if (field.type === "checkbox" && (field.dataset.minSelection || field.dataset.conditionallyRequired)) {
+      const group = Array.from(registrationForm.elements).filter(input => input.name === field.name && !input.disabled);
+      if (!group.some(input => input.checked)) message = "Seleccione al menos una opción.";
+    }
+    if (value && field.dataset.validateName && (!namePattern.test(value.normalize("NFC")) || !/\p{L}/u.test(value))) message = field.dataset.ruleMessage;
+    else if (value && field.dataset.validatePhone && !phonePattern.test(value)) message = field.dataset.ruleMessage;
+    else if (value && field.dataset.validateText && /[\p{Cc}\p{Cf}\p{Cs}]/u.test(value.replace(/[\n\r\t]/g, ""))) message = "El texto contiene caracteres de control no permitidos.";
+    else if (value && field.name.endsWith("-document_number")) {
+      const type = registrationForm.elements.namedItem(field.name.replace(/document_number$/, "document_type"));
+      const normalized = value.replace(/\s/g, "").toUpperCase();
+      if (!(type?.value === "DNI" ? /^[0-9]{8}$/ : /^[A-Z0-9-]{4,24}$/).test(normalized)) message = type?.value === "DNI" ? "El DNI debe tener 8 dígitos." : "Ingrese un número de documento válido.";
+    } else if (value && field.dataset.graduationYear) {
+      const birth = registrationForm.elements.namedItem("emp-birth_date")?.value;
+      const year = Number(value);
+      if (!/^[0-9]{4}$/.test(value) || (birth && year < Number(birth.slice(0, 4)))) message = "Ingrese cuatro dígitos, entre su año de nacimiento y el año actual.";
+    }
+    if (field.name === "supp-variable_expenses") {
+      const fixed = registrationForm.elements.namedItem("supp-fixed_expenses");
+      if (value && fixed?.value && Math.round(Number(value) * 100) + Math.round(Number(fixed.value) * 100) !== 10000) message = "Los gastos fijos y variables deben sumar 100 %.";
+    }
+    if (["emp-career", "emp-institution", "emp-training_center_type", "emp-education_level"].includes(field.name)) {
+      const level = registrationForm.elements.namedItem("emp-education_level")?.value || "";
+      if (field.name === "emp-education_level") {
+        if (!value && ["career", "institution", "training_center_type", "graduation_year"].some(name => registrationForm.elements.namedItem(`emp-${name}`)?.value)) message = "Seleccione la situación educativa si completa estudios.";
+      } else if (!value && /técnica|superior|universit|bachiller|titulado|maestría|doctorado/i.test(level)) message = "Este dato corresponde a los estudios indicados.";
+    }
+    field.setCustomValidity(message);
+    if (!message && !field.validity.valid) {
+      message = field.validity.valueMissing ? "Complete este campo obligatorio."
+        : field.validity.patternMismatch ? field.dataset.ruleMessage
+        : field.validity.typeMismatch ? "Ingrese un correo válido."
+        : field.validity.rangeUnderflow || field.validity.rangeOverflow ? `Ingrese un valor entre ${field.min || "el mínimo permitido"} y ${field.max || "el máximo permitido"}.`
+        : field.validity.stepMismatch ? "Use hasta dos decimales."
+        : "Revise el valor ingresado.";
+    }
+    const wrapper = field.closest(".field");
+    if (wrapper) {
+      let feedback = wrapper.querySelector(".client-error");
+      if (!feedback) {
+        feedback = document.createElement("small");
+        feedback.className = "error-text client-error";
+        feedback.setAttribute("aria-live", "polite");
+        wrapper.appendChild(feedback);
       }
+      feedback.textContent = message;
+      field.setAttribute("aria-invalid", String(Boolean(message)));
+    }
+  }
+  if (registrationForm) {
+    if (errorSummary && !errorSummary.hidden) errorSummary.focus();
+    errorSummary?.addEventListener("click", event => {
+      const link = event.target.closest('a[href^="#"]');
+      const field = link && document.getElementById(link.hash.slice(1));
+      if (field) { event.preventDefault(); field.focus(); field.scrollIntoView({block: "center"}); }
+    });
+    registrationForm.addEventListener("focusout", event => validateField(event.target));
+    registrationForm.addEventListener("input", event => {
+      if (event.target.getAttribute("aria-invalid") === "true") validateField(event.target);
+    });
+    registrationForm.addEventListener("change", () => {
+      for (const field of registrationForm.elements) if (field.getAttribute("aria-invalid") === "true") validateField(field);
     });
     registrationForm.addEventListener("submit", event => {
-      const invalidFields = Array.from(registrationForm.elements).filter(field =>
-        field.willValidate && !field.validity.valid && !field.closest(".removed"));
+      for (const field of registrationForm.elements) validateField(field);
+      const invalidFields = Array.from(registrationForm.elements).filter(field => field.willValidate && !field.validity.valid && !field.closest(".removed"))
+        .filter((field, index, fields) => field.type !== "checkbox" || fields.findIndex(other => other.name === field.name) === index);
       if (!invalidFields.length) return;
       event.preventDefault();
+      if (!errorSummary) { invalidFields[0].focus(); invalidFields[0].scrollIntoView({block: "center"}); return; }
       const list = errorSummary.querySelector("ul");
       list.replaceChildren();
       for (const field of invalidFields) {
@@ -25,13 +85,10 @@ document.addEventListener("DOMContentLoaded", () => {
         const item = document.createElement("li");
         const link = document.createElement("a");
         link.href = `#${field.id}`;
-        link.textContent = `${label}: ${field.validity.valueMissing ? "Complete este campo obligatorio." : "Revise el valor ingresado."}`;
-        item.appendChild(link);
-        list.appendChild(item);
+        link.textContent = `${label}: ${field.closest(".field")?.querySelector(".client-error")?.textContent || field.validationMessage}`;
+        item.appendChild(link); list.appendChild(item);
       }
-      errorSummary.hidden = false;
-      errorSummary.focus();
-      errorSummary.scrollIntoView({block: "start"});
+      errorSummary.hidden = false; errorSummary.focus(); errorSummary.scrollIntoView({block: "start"});
     });
   }
   const container = document.getElementById("dependent-forms");

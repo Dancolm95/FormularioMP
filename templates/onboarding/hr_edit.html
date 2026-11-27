@@ -8,6 +8,7 @@
     </div>
     <form method="post" class="main-form" novalidate>
         {% csrf_token %}
+        {% include "onboarding/_errors.html" with error_heading="No se guardaron los cambios." %}
         {% if employee_form.non_field_errors %}
             <div class="notice error">{{ employee_form.non_field_errors }}</div>
         {% endif %}
