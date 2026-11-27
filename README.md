@@ -73,20 +73,7 @@ La migración conserva los registros anteriores con `form_version=1` y mantiene 
 
 El Excel incluye, en este orden, `Colaboradores`, `Cuentas`, `Familiares`, `Salud`, `Vivienda y comunidad`, `Economía` y `Relaciones sociales`; esta última incluye ocio. La declaración de registro de familiares se agrega como última columna de `Colaboradores`. Las otras columnas existentes conservan su posición.
 
-## Retirada de Derechohabientes
-
-Por decisión explícita de alcance, Derechohabientes se elimina del formulario público, la consulta y edición de RR. HH., el Excel y la base de datos. Los demás campos y Datos familiares se conservan; no se agregan campos faltantes del documento de referencia.
-
-La migración `0005_remove_dependents` elimina definitivamente la tabla y sus registros, la clave `dependents` de los eventos de historial, los catálogos exclusivos `relationship` y `supporting_document` y los permisos del modelo retirado. Conserva los demás cambios y los datos de cada evento, aunque quede sin cambios al quitar su única clave. Los catálogos compartidos y `family_relationship` se mantienen. `seed_catalogs` ya no vuelve a cargar los catálogos retirados. Las peticiones antiguas con campos `dep-*` se ignoran sin bloquear un envío válido.
-
-Detener la versión anterior antes de aplicar la migración, pues utiliza la tabla retirada:
-
-```sh
-docker compose build web
-docker compose stop web
-docker compose run --rm --no-deps web python manage.py migrate --noinput
-docker compose run --rm --no-deps web python manage.py seed_catalogs
-docker compose up -d web
-```
-
-Revertir la migración puede recrear la tabla vacía; no recupera los datos, catálogos, permisos ni cambios borrados. Una recuperación de datos requiere un respaldo anterior. Los respaldos y Excel descargados anteriormente son archivos externos a esta migración y conservan su política de custodia.
+## Funcionalidades futuras
+- Limitar los permisos por usuarios para que solo un rol pueda descargar el excel.
+- Agregar verificación por segundo factor.
+- Agregar invitacione individuales para el llenado del formulario.

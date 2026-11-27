@@ -50,29 +50,6 @@ COMPOSE_FILE=/ruta/compose.yaml COMPOSE_PROJECT_NAME=formulario \
 
 Los scripts se posicionan en la raíz del repositorio. No publican credenciales en su salida; no ejecutarlos con trazado de shell (`bash -x`).
 
-## Evidencia anterior sustituida — 27 de noviembre de 2026
-
-Esta evidencia corresponde a la versión anterior con Derechohabientes. Se conserva como antecedente de las pruebas de respaldo; no certifica la versión corregida ni autoriza entregar aquel alcance.
-
-Se utilizó un proyecto Docker separado, una base PostgreSQL nueva, un volumen propio y el puerto local `18080`. No se restauró ni se ingresaron datos de prueba en la base de desarrollo. El usuario temporal y todos los datos utilizados fueron ficticios.
-
-| Comprobación | Resultado |
-| --- | --- |
-| Imagen Docker | Construcción correcta, incluidos archivos estáticos |
-| Suite Django | 48 pruebas aprobadas, incluidas reversión de observación/aprobación si falla auditoría, bloqueo con dos conexiones PostgreSQL, edición auditada de derechohabientes y conservación de su selección de discapacidad |
-| Esquema | `makemigrations --check --dry-run`: sin cambios |
-| Navegador: formulario incompleto | Errores visibles y posibilidad de corregir el envío |
-| Navegador: ubicaciones y formularios dinámicos | Departamento/provincia/distrito y alta de familiar/derechohabiente correctos |
-| Navegador: envío completo | Registro recibido con cuenta de sueldo, familiar y derechohabiente |
-| Navegador: RR. HH. | Acceso protegido, ingreso, observación, edición, aprobación e historial visibles; cierre de sesión correcto |
-| Excel descargado desde navegador | Ocho hojas; IDs relacionados, estado aprobado, cuenta con ceros iniciales y cambios de domicilio/salud/discapacidad comprobados con `openpyxl` |
-| Respaldo/restauración | Archivo personalizado con permisos `0600`; copia recuperada con igualdad de 2.387 registros serializados y 22 migraciones aplicadas |
-| Controles de scripts | Rechazo de archivo de salida existente, base de destino existente, nombre de base no permitido y archivo inválido; respaldo fallido sin archivo final ni temporales residuales |
-
-Los registros comparados incluyen catálogos, autenticación e historial; no representan 2.387 colaboradores. La prueba tuvo un colaborador, una cuenta, un derechohabiente y un familiar. No fue una prueba de carga ni una certificación de HTTPS o infraestructura de producción.
-
-Al terminar se retiraron los contenedores, la red, el volumen, los respaldos y el Excel temporal de la validación. Los servicios originales de desarrollo permanecieron activos y no se reiniciaron con la nueva imagen. La captura de evidencia se conservó fuera del repositorio.
-
 ## Responsabilidades pendientes del equipo receptor
 
 1. Configurar secretos, dominio, HTTPS y proxy; desactivar `DEBUG` y ejecutar `python manage.py check --deploy` con la configuración definitiva.
@@ -83,27 +60,6 @@ Al terminar se retiraron los contenedores, la red, el volumen, los respaldos y e
 
 La evidencia local permite entregar el MVP para despliegue; no sustituye estos pasos antes de utilizar datos reales.
 
-## Validación de la retirada de Derechohabientes
-
-La evidencia de este apartado sustituye a la validación funcional anterior. La entrega exige verificar la migración sobre registros anteriores, la ausencia de Derechohabientes en las pantallas y la exportación de siete hojas conservando Datos familiares. El formulario admite peticiones antiguas con campos `dep-*` sin procesarlos ni guardarlos.
-
-Validación ejecutada el 27 de noviembre de 2026 sobre un proyecto Docker separado (`formulariomp-retirada`), PostgreSQL 16, base y volumen propios, y puerto local `18080`. Se utilizaron únicamente datos ficticios.
-
-| Comprobación | Resultado |
-| --- | --- |
-| Suite Django sobre PostgreSQL | 49 pruebas aprobadas, incluidas retirada de pantallas, peticiones antiguas ignoradas, familiares, Excel, migración con datos anteriores y bloqueo/auditoría de estados |
-| Migración con registros anteriores | Tabla y datos de derechohabientes eliminados; resto de cambios, actores y fechas del historial conservados; cuentas, familiares y datos AFP intactos; catálogos exclusivos y permisos retirados |
-| Esquema | `makemigrations --check --dry-run`: sin cambios |
-| Configuración Django | `check`: sin incidencias |
-| Configuración de despliegue aislada | `check --deploy`: sin errores; aviso `security.W021` por HSTS preload, cuya habilitación corresponde al equipo de infraestructura |
-| Imagen Docker | Construcción y `collectstatic` correctos |
-| Navegador: registro | Envío recibido con cuenta de sueldo y familiar; ubicaciones encadenadas y alta/quita de filas familiares correctas |
-| Navegador: RR. HH. | Acceso protegido, ingreso y edición de familiar guardada; ficha y edición sin Derechohabientes |
-| Excel descargado desde navegador | Siete hojas en el orden previsto, una fila por hoja con el registro ficticio, ceros iniciales y relaciones conservados |
-
-La aceptación verifica el alcance acordado: se retira exclusivamente Derechohabientes y se mantienen los demás campos. La revisión del navegador y del Excel complementa la suite; no certifica la infraestructura de producción.
-
-Antes de actualizar una instalación existente, construir la imagen y detener `web`; aplicar todas las migraciones y `seed_catalogs`, y después iniciar la nueva versión. La aplicación anterior no puede seguir atendiendo peticiones tras eliminar su tabla. La reversión de esquema no restaura los datos borrados; la recuperación de datos requiere un respaldo anterior. Los respaldos y exportaciones anteriores se administran por separado.
 
 ### Actualización de la aplicación local
 
