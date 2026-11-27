@@ -373,7 +373,7 @@ main.shell {
   color: #768294
 }
 
-.dependent-card {
+.family-card {
   border: 1px solid #dbe5ee;
   border-radius: 10px;
   padding: 24px;
@@ -381,18 +381,18 @@ main.shell {
   background: #fbfcfe
 }
 
-.dependent-card.removed {
+.family-card.removed {
   display: none
 }
 
-.dependent-head {
+.family-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 20px
 }
 
-.dependent-head h3 {
+.family-head h3 {
   margin: 0;
   font-size: 16px
 }

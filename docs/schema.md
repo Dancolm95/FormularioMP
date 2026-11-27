@@ -1,13 +1,13 @@
 # Esquema PostgreSQL
 
-La fuente de verdad son las migraciones de `onboarding/migrations/`. `onboarding.sql` muestra el DDL PostgreSQL inicial generado por `sqlmigrate`. Las tablas estándar `auth_user`, `django_session`, `django_migrations` y permisos se crean con `python manage.py migrate`.
+La fuente de verdad son las migraciones de `onboarding/migrations/`. `onboarding.sql` conserva una referencia parcial del DDL inicial, ajustada para excluir el modelo retirado; no es una instalación alternativa ni el esquema completo actual. Las tablas estándar `auth_user`, `django_session`, `django_migrations` y permisos se crean con `python manage.py migrate`.
 
 ## Relaciones
 
 ```mermaid
 erDiagram
     EMPLOYEE ||--|{ PAYMENT_ACCOUNT : tiene
-    EMPLOYEE ||--o{ DEPENDENT : registra
+    EMPLOYEE ||--o{ FAMILY_MEMBER : registra
     EMPLOYEE ||--o{ REVIEW_EVENT : historial
     AUTH_USER ||--o{ REVIEW_EVENT : realiza
 ```
@@ -16,13 +16,13 @@ erDiagram
 | --- | --- | --- |
 | `onboarding_employee` | `id UUID` | Identidad, contacto, estudios, salud/pensión, domicilio, tallas y emergencia; `status` (`pendiente`, `observado`, `aprobado`), notas y fechas. Únicos `(document_type, document_number)`, `phone` y `email` sin distinguir mayúsculas. |
 | `onboarding_paymentaccount` | `id UUID` | `employee_id` FK, `kind` (`SALARIO`, `CTS`), banco, tipo/número de cuenta, CCI, moneda y activo. Único `(employee_id, kind)`. Número de cuenta y CCI son texto. |
-| `onboarding_dependent` | `id UUID` | `employee_id` FK, identidad, vínculo, tipo de sustento, salud y domicilio. Único `(employee_id, document_type, document_number)`. |
+| `onboarding_familymember` | `id UUID` | `employee_id` FK, parentesco, nombre, ocupación, nacimiento, convivencia y dependencia económica. La edad se calcula. |
 | `onboarding_reviewevent` | `id bigint` | `employee_id` FK, `actor_id` FK nullable a `auth_user`, acción, cambios JSONB y fecha. Un evento público no tiene actor. |
 | `onboarding_catalogoption` | `id bigint` | Categoría, etiqueta, orden y activo. Único `(category, label)`. |
 | `onboarding_location` | `id bigint` | Departamento, provincia y distrito. Único por la terna. |
 | `onboarding_ratelimitattempt` | `id bigint` | Hash de clave de intento y fecha; no almacena IP en texto. Se limpia diariamente. |
 
-La clave ajena de cuentas, derechohabientes e historial usa `ON DELETE CASCADE` para el colaborador en Django. El formulario crea colaborador, cuenta de sueldo y derechohabientes en una sola transacción. La regla de **al menos una cuenta de sueldo** y la validación de campos requeridos se aplican en la aplicación; las restricciones únicas también se aplican en PostgreSQL.
+La clave ajena de cuentas, familiares e historial usa `ON DELETE CASCADE` para el colaborador en Django. El formulario crea colaborador, cuenta de sueldo y familiares en una sola transacción. La regla de **al menos una cuenta de sueldo** y la validación de campos requeridos se aplican en la aplicación; las restricciones únicas también se aplican en PostgreSQL.
 
 La migración `0004_unique_employee_contacts.py` normaliza teléfono personal a dígitos y correo personal a minúsculas antes de crear los índices únicos. Si encuentra valores repetidos, se detiene para que RR. HH. corrija los registros existentes. El teléfono de emergencia no es único porque varias personas pueden compartirlo.
 
@@ -35,10 +35,14 @@ La migración `0004_unique_employee_contacts.py` normaliza teléfono personal a 
 
 ## Ampliación del formulario versión 2
 
-La migración `0002_employee_allergies_detail_employee_blood_group_and_more.py` agrega los apartados 4–9 sin modificar `0001_initial.py`. El SQL histórico `onboarding.sql` corresponde solo a la migración inicial; la fuente ejecutable del esquema completo son las migraciones Django.
+La migración `0002_employee_allergies_detail_employee_blood_group_and_more.py` agrega los apartados 4–9 sin modificar `0001_initial.py`. El SQL de referencia `onboarding.sql` es parcial; la fuente ejecutable del esquema completo son las migraciones Django.
 
 - `Employee.form_version` conserva 1 para registros anteriores; la vista pública asigna 2 en nuevos ingresos. No se inventan respuestas ni se cambian estados durante la migración.
 - `Employee` agrega los datos individuales familiares, de salud, vivienda, economía, relaciones sociales y ocio. Los Sí/No nuevos son booleanos anulables, las selecciones múltiples son JSON con listas, las medidas y porcentajes son decimales de dos posiciones y los textos admiten vacío para compatibilidad.
-- `onboarding_familymember`: UUID, FK `employee_id` con borrado en cascada, parentesco, detalle, nombre completo, ocupación, nacimiento opcional, convivencia y dependencia económica. La edad se calcula, no se almacena. Es independiente de `onboarding_dependent`.
-- La aplicación valida secciones y campos condicionales. Una sección anterior sin datos puede quedar pendiente; una sección iniciada debe cumplir sus reglas. La alta y la edición guardan colaborador, cuentas, familiares y derechohabientes dentro de una transacción.
+- `onboarding_familymember`: UUID, FK `employee_id` con borrado en cascada, parentesco, detalle, nombre completo, ocupación, nacimiento opcional, convivencia y dependencia económica. La edad se calcula, no se almacena.
+- La aplicación valida secciones y campos condicionales. Una sección anterior sin datos puede quedar pendiente; una sección iniciada debe cumplir sus reglas. La alta y la edición guardan colaborador, cuentas y familiares dentro de una transacción.
 - El historial incluye todos los campos individuales y las altas, modificaciones y bajas de familiares. Se mantienen permisos y criterios de aprobación existentes.
+
+## Retirada de Derechohabientes
+
+La migración `0005_remove_dependents.py` elimina `onboarding_dependent` y sus registros. Limpia únicamente la clave `dependents` de los JSON del historial y conserva el resto del evento. También elimina los catálogos exclusivos `relationship` y `supporting_document` y el tipo de contenido del modelo con sus permisos. No modifica colaboradores, cuentas ni familiares. Las migraciones anteriores permanecen intactas; una reversión de esquema no recupera los datos borrados.

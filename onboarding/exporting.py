@@ -29,7 +29,6 @@ def build_export():
     workbook = Workbook(write_only=True)
     people = workbook.create_sheet("Colaboradores")
     accounts = workbook.create_sheet("Cuentas")
-    dependents = workbook.create_sheet("Derechohabientes")
     append_row(
         people,
         [
@@ -94,34 +93,6 @@ def build_export():
             "Activo",
         ],
     )
-    append_row(
-        dependents,
-        [
-            "ID",
-            "ID colaborador",
-            "Estado colaborador",
-            "Tipo documento",
-            "Número documento",
-            "Apellido paterno",
-            "Apellido materno",
-            "Nombres",
-            "Nombre completo",
-            "Sexo",
-            "Nacionalidad",
-            "Nacimiento",
-            "Edad",
-            "Vínculo familiar",
-            "Documento sustento",
-            "Plan salud",
-            "Discapacidad",
-            "Departamento",
-            "Provincia",
-            "Distrito",
-            "Dirección",
-            "Referencia",
-            "Activo",
-        ],
-    )
     identifiers = ["ID colaborador", "Tipo documento", "Número documento", "Nombre completo"]
     family_sheet = workbook.create_sheet("Familiares")
     family_fields = ["relationship", "relationship_detail", "full_name", "occupation", "birth_date", "age", "lives_with_employee", "financially_dependent"]
@@ -141,7 +112,7 @@ def build_export():
         append_row(sheet, identifiers + [label for _, label in fields])
     for person in (
         Employee.objects.order_by("created_at")
-        .prefetch_related("accounts", "dependents", "family_members")
+        .prefetch_related("accounts", "family_members")
         .iterator(chunk_size=100)
     ):
         append_row(
@@ -220,35 +191,6 @@ def build_export():
                     account.cci,
                     account.currency,
                     "Sí" if account.active else "No",
-                ],
-            )
-        for dep in person.dependents.all():
-            append_row(
-                dependents,
-                [
-                    str(dep.id),
-                    str(person.id),
-                    person.status,
-                    dep.document_type,
-                    dep.document_number,
-                    dep.paternal_surname,
-                    dep.maternal_surname,
-                    dep.given_names,
-                    dep.full_name,
-                    dep.sex,
-                    dep.nationality,
-                    dep.birth_date,
-                    dep.age,
-                    dep.relationship,
-                    dep.supporting_document,
-                    dep.health_plan,
-                    "Sí" if dep.disability else "No",
-                    dep.department,
-                    dep.province,
-                    dep.district,
-                    dep.address,
-                    dep.address_reference,
-                    "Sí" if dep.active else "No",
                 ],
             )
     output = io.BytesIO()

@@ -5,3 +5,7 @@ __pycache__/
 staticfiles/
 *.sqlite3
 *.xlsx
+backups/
+*.dump
+*.dump.*
+*.partial.*

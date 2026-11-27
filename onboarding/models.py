@@ -215,62 +215,6 @@ class PaymentAccount(models.Model):
         ]
 
 
-class Dependent(models.Model):
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    employee = models.ForeignKey(
-        Employee, on_delete=models.CASCADE, related_name="dependents"
-    )
-    document_type = models.CharField(max_length=60)
-    document_number = models.CharField(max_length=24)
-    paternal_surname = models.CharField(max_length=100)
-    maternal_surname = models.CharField(max_length=100, blank=True)
-    given_names = models.CharField(max_length=140)
-    sex = models.CharField(max_length=30)
-    nationality = models.CharField(max_length=80)
-    birth_date = models.DateField()
-    relationship = models.CharField(max_length=90)
-    supporting_document = models.CharField(max_length=180)
-    health_plan = models.CharField(max_length=70)
-    disability = models.BooleanField()
-    department = models.CharField(max_length=80)
-    province = models.CharField(max_length=80)
-    district = models.CharField(max_length=80)
-    address = models.CharField(max_length=240)
-    address_reference = models.CharField(max_length=240, blank=True)
-    active = models.BooleanField(default=True)
-
-    class Meta:
-        ordering = ["given_names", "paternal_surname"]
-        constraints = [
-            models.UniqueConstraint(
-                fields=["employee", "document_type", "document_number"],
-                name="unique_dependent_document",
-            )
-        ]
-
-    @property
-    def full_name(self):
-        return " ".join(
-            x
-            for x in [self.paternal_surname, self.maternal_surname, self.given_names]
-            if x
-        )
-
-    @property
-    def age(self):
-        from django.utils import timezone
-
-        today = timezone.localdate()
-        return (
-            today.year
-            - self.birth_date.year
-            - ((today.month, today.day) < (self.birth_date.month, self.birth_date.day))
-        )
-
-    def __str__(self):
-        return self.full_name
-
-
 class ReviewEvent(models.Model):
     employee = models.ForeignKey(
         Employee, on_delete=models.CASCADE, related_name="events"

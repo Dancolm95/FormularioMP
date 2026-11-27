@@ -1,6 +1,6 @@
 # Campos del formulario y origen
 
-El archivo de referencia tiene hojas `DATOS_PERSONALES`, `DATOS DE PAGO`, `DERECHOHABIENTES` y `Listas`. Los registros históricos no se importan. Esta tabla explica el tratamiento de sus columnas para los nuevos ingresos.
+El archivo de referencia aporta las hojas `DATOS_PERSONALES`, `DATOS DE PAGO` y `Listas` para los campos vigentes. Los registros históricos no se importan. Esta tabla explica el tratamiento de sus columnas para los nuevos ingresos.
 
 | Origen | Formulario público | Tratamiento |
 | --- | --- | --- |
@@ -15,11 +15,6 @@ El archivo de referencia tiene hojas `DATOS_PERSONALES`, `DATOS DE PAGO`, `DEREC
 | `DATOS DE PAGO` A, E–J | Sí, solo sueldo | Cuenta de sueldo obligatoria. La cuenta CTS no se solicita ni se crea desde el formulario público. Se conservan las cuentas CTS existentes para gestión interna. Documento se relaciona por ID interno. |
 | `DATOS DE PAGO` B–D | No | Nombres repetidos mediante fórmula; se obtienen del colaborador. |
 | `DATOS DE PAGO` K | RR. HH./sistema | Activo inicia en `Sí`; no se pregunta al colaborador. |
-| `DERECHOHABIENTES` A–D | No | Documento y nombres del colaborador se obtienen de la relación interna. |
-| `DERECHOHABIENTES` E–I, K–M, O–U | Condicional | Se capturan para cada familiar agregado. Se exige tipo de sustento, sin archivo adjunto. Dirección y ubicación son obligatorias; referencia opcional. |
-| `DERECHOHABIENTES` J, N | No | Nombre completo y edad calculados. |
-| `DERECHOHABIENTES` V–W | No | GPS y plus code excluidos. |
-| `DERECHOHABIENTES` X–Y | RR. HH./sistema | Activo inicia en `Sí`; bajas quedan fuera del flujo de ingreso. |
 
 Las opciones se cargan desde `onboarding/data/catalogs.json`, construido a partir de la hoja `Listas`, las validaciones de tallas y los valores de moneda observados. Se corrigió la errata “Universtaria Incompleta” y se excluyeron de la lista de bancos los medios de pago sin cuenta/CCI y las variantes internas de canal o moneda. El catálogo inicial de moneda contiene `Soles`, que es el único valor observado en la hoja de pagos; puede ampliarse en una siguiente versión mediante el catálogo.
 
@@ -29,17 +24,21 @@ Los apartados se incorporan al registro público, la edición y la ficha de RR. 
 
 | Punto | Captura y reglas | Excel |
 | --- | --- | --- |
-| 4 Familiares | Declaración Sí/No obligatoria. Si es Sí, al menos un familiar. Parentesco, nombre, convivencia y dependencia económica obligatorios; ocupación y nacimiento opcionales. Otro parentesco exige detalle. Edad calculada con fecha de Lima; no se permiten nacimientos futuros. No se sincroniza con Derechohabientes. | `Familiares`: una fila por familiar. La declaración se agrega al final de `Colaboradores`. |
+| 4 Familiares | Declaración Sí/No obligatoria. Si es Sí, al menos un familiar. Parentesco, nombre, convivencia y dependencia económica obligatorios; ocupación y nacimiento opcionales. Otro parentesco exige detalle. Edad calculada con fecha de Lima; no se permiten nacimientos futuros. | `Familiares`: una fila por familiar. La declaración se agrega al final de `Colaboradores`. |
 | 5 Salud | Enfermedades, alergias, infecciones actuales, operaciones y tratamiento: Sí/No obligatorio, información condicional y limpieza de detalles al responder No. Enfermedades permite varias opciones y Otras con detalle. Peso, estatura y grupo sanguíneo opcionales; estatura entre 120 y 230 cm y peso entre 40 y 120 kg, ambos con hasta dos decimales. Reutiliza discapacidad y emergencia; detalle de discapacidad opcional. | `Salud`: una fila por colaborador. |
 | 6 Vivienda y comunidad | Tipo y zona de selección única. Servicios, materiales y problemas comunitarios de selección múltiple. Todas las preguntas obligatorias. Otro exige detalle; Ninguno, No lo sé y Prefiero no responder son excluyentes. Se reutiliza el domicilio. Se omite Guardería y se usa Vivienda en asentamiento informal. | `Vivienda y comunidad`: una fila por colaborador. |
 | 7 Economía | Aportantes múltiples con detalle para Otras personas; negocio propio separado. Porcentajes fijos y variables manuales, obligatorios, entre 0 y 100 y hasta dos decimales. La suma debe ser exactamente 100, validada con Decimal en el servidor. No se piden montos. | `Economía`: una fila por colaborador. |
 | 8 Relaciones sociales | Las cuatro preguntas Sí/No son obligatorias, incluida pertenencia política o ideológica. Nombre obligatorio si responde Sí; cargo comunitario opcional. | `Relaciones sociales`: una fila por colaborador. |
 | 9 Ocio | Texto obligatorio con ejemplos; se permite indicar Ninguna. | Incluido en `Relaciones sociales`. |
 
-Los catálogos nuevos se definen en `onboarding/supplemental.py` y se cargan en `CatalogOption` mediante `seed_catalogs`. Los familiares usan un catálogo separado de derechohabientes. El servidor valida todas las opciones y reglas aunque JavaScript esté desactivado.
+Los catálogos nuevos se definen en `onboarding/supplemental.py` y se cargan en `CatalogOption` mediante `seed_catalogs`. Los familiares usan el catálogo `family_relationship`. El servidor valida todas las opciones y reglas aunque JavaScript esté desactivado.
 
 Las hojas nuevas incluyen ID, tipo/número de documento y nombre del colaborador; los documentos se conservan como texto y los textos que podrían interpretarse como fórmulas se neutralizan. Las listas se exportan como texto legible.
 
 Los registros anteriores conservan sus estados y usan `form_version=1`. Una sección nueva completamente sin responder puede permanecer pendiente; al comenzar a completarla se exigen sus datos obligatorios. Los nuevos registros públicos usan `form_version=2` y exigen todos los apartados. Una respuesta No se guarda distinta de un valor sin completar. Las reglas de aprobación no cambian.
 
 La [matriz de validaciones por campo](validations.md) detalla formatos, límites, obligatoriedad y cobertura de pruebas para registro y edición.
+
+## Decisión de alcance vigente
+
+Derechohabientes queda excluido por indicación expresa del usuario: no se captura, edita, consulta ni exporta. La migración `0005_remove_dependents` elimina sus registros e información estructurada del historial. Se conservan los demás campos existentes, incluidos los procedentes del Excel que no aparecen en FRH 006, por autorización explícita del usuario. No se incorporan los campos faltantes del documento. Datos familiares sigue disponible con sus reglas actuales.

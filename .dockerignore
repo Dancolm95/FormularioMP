@@ -5,3 +5,7 @@ __pycache__
 staticfiles
 .venv
 *.xlsx
+backups
+*.dump
+*.dump.*
+*.partial.*

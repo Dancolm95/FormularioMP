@@ -5,7 +5,7 @@ from django import forms
 from django.test import TestCase
 from django.urls import reverse
 
-from .forms import EmployeeForm, PaymentForm, DependentForm
+from .forms import EmployeeForm, PaymentForm
 from .models import Employee, FamilyMember, PaymentAccount, ReviewEvent
 from .supplemental_forms import FamilyMemberForm, SupplementalForm
 from . import tests as fixtures
@@ -26,12 +26,11 @@ class FieldValidationTests(TestCase):
 
     def test_every_field_required_lengths_and_choices(self):
         """Exercise every exposed field, including optional empty values and tampered choices."""
-        payload = self.payload(with_dependent=True)
+        payload = self.payload()
         payload.update(self.family_payload())
         factories = (
             lambda data: EmployeeForm(data, instance=Employee(form_version=2), prefix="emp"),
             lambda data: PaymentForm(data, prefix="salary"),
-            lambda data: DependentForm(data, prefix="dep-0"),
             lambda data: FamilyMemberForm(data, prefix="family-0"),
             lambda data: SupplementalForm(data, instance=Employee(form_version=2), prefix="supp"),
         )
@@ -193,9 +192,9 @@ class FieldValidationTests(TestCase):
         self.assertEqual(Employee.objects.count(), 1)
 
     def test_invalid_post_is_atomic_and_preserves_values_in_public_and_hr(self):
-        data = self.payload(with_dependent=True)
+        data = self.payload()
         data.update(self.family_payload())
-        data.update({"emp-phone": "abc999888777", "family-0-full_name": "Ana123", "dep-0-given_names": "Luis123", "salary-cci": "0" * 19})
+        data.update({"emp-phone": "abc999888777", "family-0-full_name": "Ana123", "salary-cci": "0" * 19})
         response = self.client.post(reverse("register"), data)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'value="Ana123"')

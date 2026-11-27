@@ -91,38 +91,6 @@ document.addEventListener("DOMContentLoaded", () => {
       errorSummary.hidden = false; errorSummary.focus(); errorSummary.scrollIntoView({block: "start"});
     });
   }
-  const container = document.getElementById("dependent-forms");
-  const addButton = document.getElementById("add-dependent");
-  const total = document.getElementById("id_dep-TOTAL_FORMS");
-
-  function renumber() {
-    if (!container) return;
-    container.querySelectorAll(".dependent-card:not(.removed) .dependent-number").forEach((node, index) => {
-      node.textContent = String(index + 1);
-    });
-  }
-
-  if (container && addButton && total) {
-    addButton.addEventListener("click", () => {
-      const template = document.getElementById("dependent-template");
-      const index = Number(total.value);
-      const html = template.innerHTML.replaceAll("__prefix__", String(index));
-      container.insertAdjacentHTML("beforeend", html);
-      total.value = String(index + 1);
-      renumber();
-    });
-    container.addEventListener("click", (event) => {
-      const button = event.target.closest(".remove-dependent");
-      if (!button) return;
-      const card = button.closest(".dependent-card");
-      const checkbox = card.querySelector('input[name$="-DELETE"]');
-      if (checkbox) checkbox.checked = true;
-      card.classList.add("removed");
-      renumber();
-    });
-    renumber();
-  }
-
   async function loadLocation(select, params) {
     const url = new URL("/ubicaciones/", window.location.origin);
     Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value));

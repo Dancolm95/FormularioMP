@@ -2,7 +2,6 @@ from django.contrib import admin
 
 from .models import (
     CatalogOption,
-    Dependent,
     Employee,
     Location,
     PaymentAccount,
@@ -17,4 +16,4 @@ class EmployeeAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at", "updated_at", "approved_at")
 
 
-admin.site.register([PaymentAccount, Dependent, CatalogOption, Location, ReviewEvent])
+admin.site.register([PaymentAccount, CatalogOption, Location, ReviewEvent])

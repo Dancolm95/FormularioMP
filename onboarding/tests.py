@@ -1,7 +1,10 @@
 import io
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.db import OperationalError, connections, transaction
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from openpyxl import load_workbook
@@ -29,8 +32,6 @@ class RegistrationFlowTests(TestCase):
             "bank": ["Banco de prueba"],
             "account_type": ["Cuenta de Ahorros"],
             "currency": ["Soles"],
-            "relationship": ["HIJO MENOR DE EDAD"],
-            "supporting_document": ["ACTA DE NACIMIENTO"],
         }
         choices.update(CATALOGS)
         CatalogOption.objects.bulk_create(
@@ -45,7 +46,7 @@ class RegistrationFlowTests(TestCase):
             username="rrhh", password="ContraseñaLarga123!", is_staff=True
         )
 
-    def payload(self, with_dependent=False):
+    def payload(self):
         data = {
             "emp-document_type": "DNI",
             "emp-document_number": "12345678",
@@ -92,10 +93,6 @@ class RegistrationFlowTests(TestCase):
             "cts-account_number": "",
             "cts-cci": "",
             "cts-currency": "",
-            "dep-TOTAL_FORMS": "1" if with_dependent else "0",
-            "dep-INITIAL_FORMS": "0",
-            "dep-MIN_NUM_FORMS": "0",
-            "dep-MAX_NUM_FORMS": "1000",
         }
         data.update({
             "supp-register_family": "false", "supp-has_conditions": "false", "supp-has_allergies": "false",
@@ -109,32 +106,10 @@ class RegistrationFlowTests(TestCase):
             "family-TOTAL_FORMS": "0", "family-INITIAL_FORMS": "0",
             "family-MIN_NUM_FORMS": "0", "family-MAX_NUM_FORMS": "100",
         })
-        if with_dependent:
-            data.update(
-                {
-                    "dep-0-document_type": "DNI",
-                    "dep-0-document_number": "87654321",
-                    "dep-0-paternal_surname": "PEREZ",
-                    "dep-0-maternal_surname": "",
-                    "dep-0-given_names": "LUIS",
-                    "dep-0-sex": "Masculino",
-                    "dep-0-nationality": "Peruana",
-                    "dep-0-birth_date": "2018-03-12",
-                    "dep-0-relationship": "HIJO MENOR DE EDAD",
-                    "dep-0-supporting_document": "ACTA DE NACIMIENTO",
-                    "dep-0-health_plan": "EsSalud",
-                    "dep-0-disability": "false",
-                    "dep-0-department": "LIMA",
-                    "dep-0-province": "LIMA",
-                    "dep-0-district": "LIMA",
-                    "dep-0-address": "AV PRUEBA 123",
-                    "dep-0-address_reference": "",
-                }
-            )
         return data
 
-    def create_registration(self, with_dependent=False):
-        response = self.client.post(reverse("register"), self.payload(with_dependent))
+    def create_registration(self):
+        response = self.client.post(reverse("register"), self.payload())
         self.assertEqual(
             response.status_code,
             302,
@@ -142,25 +117,64 @@ class RegistrationFlowTests(TestCase):
         )
         return Employee.objects.get(document_number="12345678")
 
-    def test_public_registration_with_salary_and_optional_dependent(self):
+    def test_public_registration_with_salary(self):
         self.assertEqual(self.client.get(reverse("register")).status_code, 200)
-        person = self.create_registration(with_dependent=True)
+        person = self.create_registration()
         self.assertEqual(person.status, Employee.Status.PENDING)
         self.assertEqual(person.full_name, "PEREZ ROJAS ANA MARIA")
         self.assertEqual(person.accounts.count(), 1)
         self.assertEqual(person.accounts.get().account_number, "001234567890")
-        self.assertEqual(person.dependents.count(), 1)
         self.assertEqual(ReviewEvent.objects.filter(employee=person).count(), 1)
 
+    def test_registration_and_hr_pages_exclude_dependents_and_keep_family(self):
+        person = self.create_registration()
+        self.client.force_login(self.staff)
+        for name, args in (
+            ("register", []), ("rrhh_list", []),
+            ("rrhh_detail", [person.pk]), ("rrhh_edit", [person.pk]),
+        ):
+            with self.subTest(page=name):
+                response = self.client.get(reverse(name, args=args))
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("derechohabiente", response.content.decode().lower())
+                self.assertNotContains(response, 'name="dep-')
+                self.assertIsNone(response.context.get("dependents"))
+                if name in ("register", "rrhh_edit"):
+                    self.assertContains(response, "Datos familiares")
+                    self.assertContains(response, 'id="add-family"')
+                    self.assertContains(response, 'class="family-card"')
+
+    def test_legacy_dependent_post_fields_are_ignored_in_registration_and_edit(self):
+        data = self.payload()
+        data.update({
+            "dep-TOTAL_FORMS": "1", "dep-INITIAL_FORMS": "1",
+            "dep-0-id": "invalid-old-id", "dep-0-document_number": "invalid",
+            "dep-0-given_names": "OLD DEPENDENT DATA", "dep-0-birth_date": "invalid",
+        })
+        self.assertEqual(self.client.post(reverse("register"), data).status_code, 302)
+        person = Employee.objects.get()
+        self.assertEqual(person.accounts.count(), 1)
+        self.assertFalse(person.family_members.exists())
+        self.client.force_login(self.staff)
+        data["emp-address"] = "CALLE ACTUALIZADA 456"
+        response = self.client.post(reverse("rrhh_edit", args=[person.pk]), data)
+        self.assertEqual(response.status_code, 302)
+        person.refresh_from_db()
+        self.assertEqual(person.address, "CALLE ACTUALIZADA 456")
+        changes = person.events.get(action="edición").changes
+        self.assertNotIn("dependents", changes)
+        self.assertEqual(changes["address"]["después"], person.address)
+        self.assertNotContains(self.client.get(reverse("rrhh_detail", args=[person.pk])), "OLD DEPENDENT DATA")
+
     def test_incomplete_registration_shows_summary_and_preserves_data(self):
-        data = self.payload(with_dependent=True)
+        data = self.payload()
         data.update({
             "emp-email": "", "salary-cci": "", "cts-bank": "Banco de prueba",
-            "dep-0-given_names": "", "supp-leisure_activities": "",
+            "supp-leisure_activities": "",
         })
         response = self.client.post(reverse("register"), data)
         self.assertContains(response, "No se envió el registro.")
-        for target in ("emp-email", "salary-cci", "dep-0-given_names", "supp-leisure_activities"):
+        for target in ("emp-email", "salary-cci", "supp-leisure_activities"):
             self.assertContains(response, f'href="#id_{target}"')
         self.assertContains(response, 'value="ANA MARIA"')
         self.assertFalse(Employee.objects.exists())
@@ -211,33 +225,6 @@ class RegistrationFlowTests(TestCase):
                 response = getattr(self.client, method)(reverse(name, args=args))
                 self.assertEqual(response.status_code, 302)
                 self.assertTrue(response.url.startswith(reverse("rrhh_login")))
-
-    def test_multiple_dependents_and_visible_hr_pages(self):
-        data = self.payload(with_dependent=True)
-        data["dep-TOTAL_FORMS"] = "2"
-        for key, value in list(data.items()):
-            if key.startswith("dep-0-"):
-                data[key.replace("dep-0-", "dep-1-")] = value
-        data["dep-1-document_number"] = "87654322"
-        data["dep-1-given_names"] = "MARTA"
-        response = self.client.post(reverse("register"), data)
-        self.assertEqual(
-            response.status_code,
-            302,
-            response.context and response.context["dependents"].errors,
-        )
-        person = Employee.objects.get(document_number="12345678")
-        self.assertEqual(person.dependents.count(), 2)
-        self.client.force_login(self.staff)
-        self.assertContains(
-            self.client.get(reverse("rrhh_list")), "PEREZ ROJAS ANA MARIA"
-        )
-        self.assertContains(
-            self.client.get(reverse("rrhh_detail", args=[person.pk])), "MARTA"
-        )
-        self.assertEqual(
-            self.client.get(reverse("rrhh_edit", args=[person.pk])).status_code, 200
-        )
 
     def test_required_payment_and_duplicate_document(self):
         data = self.payload()
@@ -361,7 +348,7 @@ class RegistrationFlowTests(TestCase):
         self.assertEqual(response.status_code, 200)
         book = load_workbook(io.BytesIO(response.content), read_only=True)
         self.assertEqual(
-            book.sheetnames, ["Colaboradores", "Cuentas", "Derechohabientes", "Familiares", "Salud", "Vivienda y comunidad", "Economía", "Relaciones sociales"]
+            book.sheetnames, ["Colaboradores", "Cuentas", "Familiares", "Salud", "Vivienda y comunidad", "Economía", "Relaciones sociales"]
         )
         self.assertEqual(book["Colaboradores"]["B2"].value, "aprobado")
         self.assertEqual(book["Cuentas"]["G2"].value, "001234567890")
@@ -433,6 +420,38 @@ class RegistrationFlowTests(TestCase):
                 self.client.post(reverse("register"), data).status_code, 200
             )
         self.assertEqual(self.client.post(reverse("register"), data).status_code, 429)
+
+    def test_status_and_note_roll_back_if_audit_fails(self):
+        person = self.create_registration()
+        original_updated_at = person.updated_at
+        self.client.force_login(self.staff)
+        with patch("onboarding.views.ReviewEvent.objects.create", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaisesMessage(RuntimeError, "audit unavailable"):
+                self.client.post(reverse("rrhh_status", args=[person.pk]), {
+                    "status": "observado", "note": "Verificar domicilio",
+                })
+        person.refresh_from_db()
+        self.assertEqual(person.status, Employee.Status.PENDING)
+        self.assertEqual(person.review_note, "")
+        self.assertIsNone(person.approved_at)
+        self.assertEqual(person.updated_at, original_updated_at)
+        self.assertFalse(person.events.filter(action="cambio de estado").exists())
+
+    def test_approval_rolls_back_if_audit_fails(self):
+        person = self.create_registration()
+        person.cuspp = "CUSPP12345"
+        person.pension_commission = "Flujo"
+        person.save()
+        self.client.force_login(self.staff)
+        with patch("onboarding.views.ReviewEvent.objects.create", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaises(RuntimeError):
+                self.client.post(reverse("rrhh_status", args=[person.pk]), {
+                    "status": "aprobado", "note": "Validado",
+                })
+        person.refresh_from_db()
+        self.assertEqual(person.status, Employee.Status.PENDING)
+        self.assertIsNone(person.approved_at)
+        self.assertEqual(person.review_note, "")
 
     def test_excel_text_cannot_be_interpreted_as_formula(self):
         self.assertEqual(
@@ -543,7 +562,7 @@ class RegistrationFlowTests(TestCase):
         }
 
     def test_family_registration_edit_removal_and_audit(self):
-        data = self.payload(with_dependent=True)
+        data = self.payload()
         data.update(self.family_payload())
         response = self.client.post(reverse("register"), data)
         self.assertEqual(response.status_code, 302, response.context and response.context["family_members"].errors)
@@ -551,13 +570,12 @@ class RegistrationFlowTests(TestCase):
         member = person.family_members.get()
         self.assertIsNotNone(member.age)
         self.assertEqual(person.form_version, 2)
-        self.assertEqual(person.dependents.count(), 1)
         self.client.force_login(self.staff)
         self.assertContains(self.client.get(reverse("rrhh_detail", args=[person.pk])), "MARIA ROJAS")
         edit = self.client.get(reverse("rrhh_edit", args=[person.pk]))
         self.assertContains(edit, 'value="true" selected')
         data.update({"family-INITIAL_FORMS": "1", "family-0-id": str(member.id),
-                     "family-0-full_name": "MARIA ROJAS EDITADA", "dep-INITIAL_FORMS": "1", "dep-0-id": str(person.dependents.get().id)})
+                     "family-0-full_name": "MARIA ROJAS EDITADA"})
         response = self.client.post(reverse("rrhh_edit", args=[person.pk]), data)
         self.assertEqual(response.status_code, 302)
         self.assertIn("family_members", ReviewEvent.objects.filter(action="edición").latest("id").changes)
@@ -565,7 +583,6 @@ class RegistrationFlowTests(TestCase):
         response = self.client.post(reverse("rrhh_edit", args=[person.pk]), data)
         self.assertEqual(response.status_code, 302)
         self.assertFalse(person.family_members.exists())
-        self.assertEqual(person.dependents.count(), 1)
 
     def test_family_required_future_date_and_other(self):
         data = self.payload()
@@ -641,7 +658,7 @@ class RegistrationFlowTests(TestCase):
 
 
     def test_invalid_supplemental_data_is_atomic_and_keeps_entered_values(self):
-        data = self.payload(with_dependent=True)
+        data = self.payload()
         data.update(self.family_payload())
         data["supp-fixed_expenses"] = "60"
         data["supp-variable_expenses"] = "25"
@@ -690,6 +707,48 @@ class RegistrationFlowTests(TestCase):
         self.assertEqual(member.employee_id, person.pk)
 
 
+class StatusLockTests(TransactionTestCase):
+    def test_employee_remains_locked_until_audit_is_saved(self):
+        person = Employee.objects.create(
+            document_type="DNI", document_number="12345678",
+            birth_date=date(1995, 2, 10), disability=False,
+        )
+        staff = get_user_model().objects.create_user(username="lock_test", is_staff=True)
+        self.client.force_login(staff)
+        create_event = ReviewEvent.objects.create
+
+        def competing_transaction():
+            try:
+                with transaction.atomic():
+                    Employee.objects.select_for_update(nowait=True).get(pk=person.pk)
+            except OperationalError as error:
+                return getattr(error.__cause__, "sqlstate", None)
+            finally:
+                connections.close_all()
+            return None
+
+        def audit_while_locked(**kwargs):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                # PostgreSQL lock_not_available: a different connection cannot
+                # modify this employee while the audit event is being saved.
+                self.assertEqual(pool.submit(competing_transaction).result(timeout=5), "55P03")
+            return create_event(**kwargs)
+
+        with patch("onboarding.views.ReviewEvent.objects.create", side_effect=audit_while_locked):
+            response = self.client.post(reverse("rrhh_status", args=[person.pk]), {
+                "status": "observado", "note": "Comprobar bloqueo",
+            })
+        self.assertEqual(response.status_code, 302)
+        person.refresh_from_db()
+        self.assertEqual(person.status, Employee.Status.OBSERVED)
+        self.assertEqual(person.events.get().changes["estado"], {
+            "antes": Employee.Status.PENDING, "después": Employee.Status.OBSERVED,
+        })
+        # The lock is released when the request transaction commits.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            self.assertIsNone(pool.submit(competing_transaction).result(timeout=5))
+
+
 class SupplementalMigrationTests(TransactionTestCase):
     def test_migration_preserves_existing_state_without_fabricating_answers(self):
         from datetime import date
@@ -698,7 +757,7 @@ class SupplementalMigrationTests(TransactionTestCase):
 
         previous = [("onboarding", "0001_initial")]
         current = [("onboarding", "0002_employee_allergies_detail_employee_blood_group_and_more")]
-        latest = [("onboarding", "0004_unique_employee_contacts")]
+        latest = MigrationExecutor(connection).loader.graph.leaf_nodes("onboarding")
         executor = MigrationExecutor(connection)
         try:
             executor.migrate(previous)

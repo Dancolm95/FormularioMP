@@ -17,7 +17,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .exporting import build_export
-from .forms import DependentFormSet, EmployeeForm, PaymentForm
+from .forms import EmployeeForm, PaymentForm
 from .models import Employee, Location, PaymentAccount, RateLimitAttempt, ReviewEvent
 from .supplemental_forms import SupplementalForm, FamilyMemberFormSet
 from .supplemental import review_sections
@@ -157,7 +157,6 @@ def register(request):
     submitted = request.POST if request.method == "POST" else None
     employee_form = EmployeeForm(submitted, instance=employee, prefix="emp", public=True)
     salary_form = PaymentForm(submitted, prefix="salary")
-    dependents = DependentFormSet(submitted, instance=employee, prefix="dep")
     supplemental_form = SupplementalForm(submitted, instance=employee, prefix="supp")
     family_members = FamilyMemberFormSet(submitted, instance=employee, prefix="family")
     if request.method == "POST":
@@ -167,7 +166,6 @@ def register(request):
             (
                 employee_form.is_valid(),
                 salary_form.is_valid(),
-                dependents.is_valid(),
                 supplemental_valid,
                 family_members.is_valid(),
             )
@@ -182,8 +180,6 @@ def register(request):
                     salary = salary_form.save(commit=False)
                     salary.employee, salary.kind = employee, PaymentAccount.Kind.SALARY
                     salary.save()
-                    dependents.instance = employee
-                    dependents.save()
                     ReviewEvent.objects.create(
                         employee=employee, action="envío público"
                     )
@@ -196,7 +192,6 @@ def register(request):
         {
             "employee_form": employee_form,
             "salary_form": salary_form,
-            "dependents": dependents,
             "supplemental_form": supplemental_form,
             "supplemental_groups": supplemental_form.groups(),
             "family_members": family_members,
@@ -204,7 +199,7 @@ def register(request):
             "registration_errors": registration_errors(
                 [("Colaborador", employee_form), ("Cuenta de sueldo", salary_form),
                  ("Información adicional", supplemental_form)],
-                [("Derechohabiente", dependents), ("Familiar", family_members)],
+                [("Familiar", family_members)],
             ) if request.method == "POST" else [],
         },
     )
@@ -302,7 +297,7 @@ def hr_list(request):
 @staff_required
 def hr_detail(request, pk):
     employee = get_object_or_404(
-        Employee.objects.prefetch_related("accounts", "dependents", "family_members", "events__actor"),
+        Employee.objects.prefetch_related("accounts", "family_members", "events__actor"),
         pk=pk,
     )
     return render(request, "onboarding/hr_detail.html", {"employee": employee, "supplemental_sections": review_sections(employee)})
@@ -329,22 +324,6 @@ def snapshot(employee):
         }
         for account in employee.accounts.order_by("kind")
     ]
-    result["dependents"] = [
-        {
-            name: str(getattr(dep, name))
-            for name in (
-                "document_type",
-                "document_number",
-                "paternal_surname",
-                "maternal_surname",
-                "given_names",
-                "birth_date",
-                "relationship",
-                "supporting_document",
-            )
-        }
-        for dep in employee.dependents.order_by("id")
-    ]
     result["family_members"] = [
         {field.name: str(getattr(member, field.name)) for field in member._meta.fields if field.name != "employee"}
         for member in employee.family_members.order_by("id")
@@ -363,7 +342,6 @@ def hr_edit(request, pk):
     cts_form = PaymentForm(
         request.POST or None, instance=cts, prefix="cts", optional=True
     )
-    dependents = DependentFormSet(request.POST or None, instance=employee, prefix="dep")
     supplemental_form = SupplementalForm(request.POST or None, instance=employee, prefix="supp")
     family_members = FamilyMemberFormSet(request.POST or None, instance=employee, prefix="family")
     if request.method == "POST":
@@ -374,7 +352,6 @@ def hr_edit(request, pk):
                 employee_form.is_valid(),
                 salary_form.is_valid(),
                 cts_form.is_valid(),
-                dependents.is_valid(),
                 supplemental_valid,
                 family_members.is_valid(),
             )
@@ -407,7 +384,6 @@ def hr_edit(request, pk):
                         account = form.save(commit=False)
                         account.employee, account.kind = employee, kind
                         account.save()
-                    dependents.save()
                     employee.refresh_from_db()
                     after = snapshot(employee)
                     changes = {
@@ -437,7 +413,6 @@ def hr_edit(request, pk):
             "employee_form": employee_form,
             "salary_form": salary_form,
             "cts_form": cts_form,
-            "dependents": dependents,
             "supplemental_form": supplemental_form,
             "supplemental_groups": supplemental_form.groups(),
             "family_members": family_members,
@@ -445,7 +420,7 @@ def hr_edit(request, pk):
             "registration_errors": registration_errors(
                 [("Colaborador", employee_form), ("Cuenta de sueldo", salary_form),
                  ("Cuenta CTS", cts_form), ("Información adicional", supplemental_form)],
-                [("Derechohabiente", dependents), ("Familiar", family_members)],
+                [("Familiar", family_members)],
             ) if request.method == "POST" else [],
         },
     )
@@ -453,8 +428,9 @@ def hr_edit(request, pk):
 
 @staff_required
 @require_POST
+@transaction.atomic
 def hr_status(request, pk):
-    employee = get_object_or_404(Employee, pk=pk)
+    employee = get_object_or_404(Employee.objects.select_for_update(), pk=pk)
     desired = request.POST.get("status", "")
     note = request.POST.get("note", "").strip()[:4000]
     if desired not in Employee.Status.values:

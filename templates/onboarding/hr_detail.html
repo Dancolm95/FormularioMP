@@ -52,18 +52,6 @@
                     <p>No hay cuentas registradas.</p>
                 {% endfor %}
             </section>
-            <section class="panel">
-                <h2>Derechohabientes</h2>
-                {% for dep in employee.dependents.all %}
-                    <div class="item-row">
-                        <strong>{{ dep.full_name }}</strong>
-                        <span>{{ dep.relationship }} · {{ dep.document_type }} {{ dep.document_number }}</span>
-                        <small>{{ dep.supporting_document }}</small>
-                    </div>
-                {% empty %}
-                    <p>No se registraron derechohabientes.</p>
-                {% endfor %}
-            </section>
             {% for title, fields in supplemental_sections %}
             <section class="panel">
                 <h2>{{ title }}</h2>

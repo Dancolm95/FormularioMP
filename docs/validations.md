@@ -56,30 +56,6 @@ Sueldo obligatorio. CTS solo RR. HH.: completamente vacía es válida; si se ini
 | `cci` | Sí, si hay cuenta | 40 | Exactamente 20 dígitos ASCII | Base, Pagos |
 | `currency` | Sí, si hay cuenta | 20 | Catálogo activo: currency | Base, Pagos |
 
-## Derechohabientes
-
-Agregar filas es opcional. Cada fila conservada exige sus campos obligatorios; documento único por colaborador.
-
-| Campo | Obligatorio | Longitud | Formato / condición | Pruebas |
-| --- | --- | --- | --- | --- |
-| `document_type` | Sí | 60 | Catálogo activo: document_type | Base |
-| `document_number` | Sí | 24 | Mismas reglas de documento del colaborador | Base, Flujo |
-| `paternal_surname` | Sí | 100 | Nombre personal | Base, Nombres |
-| `maternal_surname` | No | 100 | Nombre personal | Base, Nombres |
-| `given_names` | Sí | 140 | Nombre personal | Base, Nombres |
-| `sex` | Sí | 30 | Catálogo activo: sex | Base |
-| `nationality` | Sí | 80 | Catálogo activo: nationality | Base |
-| `birth_date` | Sí | — | Fecha válida anterior a hoy; se permiten menores | Base, Flujo |
-| `relationship` | Sí | 90 | Catálogo activo: relationship | Base |
-| `supporting_document` | Sí | 180 | Catálogo activo: supporting_document | Base |
-| `health_plan` | Sí | 70 | Catálogo activo: health_plan | Base |
-| `disability` | Sí | — | Selección true/false | Base |
-| `department` | Sí | 80 | Ubicación coherente con sus niveles superiores | Base, Flujo |
-| `province` | Sí | 80 | Ubicación coherente con sus niveles superiores | Base, Flujo |
-| `district` | Sí | 80 | Ubicación coherente con sus niveles superiores | Base, Flujo |
-| `address` | Sí | 240 | Texto libre | Base, Controles |
-| `address_reference` | No | 240 | Texto libre | Base, Controles |
-
 ## Familiares
 
 Si declara registrar familiares, debe conservar al menos uno. Las filas existentes deben pertenecer al colaborador; no se eliminan por omisión.
@@ -146,5 +122,5 @@ Registros versión 2: preguntas obligatorias salvo las señaladas como opcionale
 - No cambia el esquema ni las rutas. No se reescriben datos históricos; al guardar en RR. HH. se aplican las reglas actuales, por lo que valores antiguos fuera de rango deben corregirse.
 - Los campos internos (`status`, `review_note`, fechas del sistema, versión, salud/pensión interna y cuenta CTS) no pueden asignarse desde el registro público.
 - Ante errores se muestran mensajes junto al campo, se conservan entradas y no se guardan registros parciales ni eventos de edición. Los duplicados públicos conservan la respuesta genérica existente.
-- Se comprueba formato y coherencia, no identidad, existencia del teléfono/correo, titularidad bancaria ni veracidad de descripciones. No se añaden reglas de edad a derechohabientes por parentesco ni formatos bancarios por entidad.
+- Se comprueba formato y coherencia, no identidad, existencia del teléfono/correo, titularidad bancaria ni veracidad de descripciones. No se añaden formatos bancarios por entidad.
 - CCI de 20 dígitos: [Banco de la Nación](https://www.gob.pe/institucion/bn/noticias/1357021-que-es-el-codigo-interbancario-cci-y-por-que-debes-conocerlo).

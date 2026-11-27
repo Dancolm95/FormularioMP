@@ -1,11 +1,9 @@
 import re
-from datetime import timedelta
 
 from django import forms
-from django.forms import inlineformset_factory
 from django.utils import timezone
 
-from .models import CatalogOption, Dependent, Employee, Location, PaymentAccount
+from .models import CatalogOption, Employee, Location, PaymentAccount
 from .validators import (InputRulesMixin, birth_date_limits, configure_phone,
                          validate_employee_birth_date, validate_phone)
 
@@ -374,92 +372,3 @@ class PaymentForm(InputRulesMixin, forms.ModelForm):
     @property
     def has_account(self):
         return bool(self.cleaned_data.get("bank")) if self.is_valid() else False
-
-
-class DependentForm(CatalogLocationMixin, forms.ModelForm):
-    disability = forms.TypedChoiceField(
-        label="En situación de discapacidad",
-        choices=YES_NO,
-        coerce=lambda x: x == "true",
-    )
-    birth_date = forms.DateField(
-        label="Fecha de nacimiento",
-        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
-    )
-    catalog_fields = {
-        "document_type": "document_type",
-        "sex": "sex",
-        "nationality": "nationality",
-        "relationship": "relationship",
-        "supporting_document": "supporting_document",
-        "health_plan": "health_plan",
-    }
-
-    class Meta:
-        model = Dependent
-        fields = [
-            "document_type",
-            "document_number",
-            "paternal_surname",
-            "maternal_surname",
-            "given_names",
-            "sex",
-            "nationality",
-            "birth_date",
-            "relationship",
-            "supporting_document",
-            "health_plan",
-            "disability",
-            "department",
-            "province",
-            "district",
-            "address",
-            "address_reference",
-        ]
-        labels = {
-            "document_type": "Tipo de documento",
-            "document_number": "Número de documento",
-            "paternal_surname": "Apellido paterno",
-            "maternal_surname": "Apellido materno (si aplica)",
-            "given_names": "Nombres",
-            "sex": "Sexo",
-            "nationality": "Nacionalidad",
-            "relationship": "Vínculo familiar",
-            "supporting_document": "Tipo de documento de sustento",
-            "health_plan": "Plan de salud",
-            "department": "Departamento",
-            "province": "Provincia",
-            "district": "Distrito",
-            "address": "Dirección",
-            "address_reference": "Referencia (si existe)",
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.setup_options()
-        self.fields["maternal_surname"].required = False
-        self.fields["address_reference"].required = False
-        self.fields["birth_date"].widget.attrs["max"] = (timezone.localdate() - timedelta(days=1)).isoformat()
-
-    def clean_document_number(self):
-        return validate_document(
-            self.cleaned_data.get("document_type"),
-            self.cleaned_data.get("document_number"),
-        )
-
-    def clean_birth_date(self):
-        value = self.cleaned_data["birth_date"]
-        if value >= timezone.localdate():
-            raise forms.ValidationError("La fecha debe ser anterior a hoy.")
-        return value
-
-
-DependentFormSet = inlineformset_factory(
-    Employee,
-    Dependent,
-    form=DependentForm,
-    extra=0,
-    can_delete=True,
-    min_num=0,
-    validate_min=False,
-)
