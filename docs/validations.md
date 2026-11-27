@@ -124,3 +124,11 @@ Registros versión 2: preguntas obligatorias salvo las señaladas como opcionale
 - Ante errores se muestran mensajes junto al campo, se conservan entradas y no se guardan registros parciales ni eventos de edición. Los duplicados públicos conservan la respuesta genérica existente.
 - Se comprueba formato y coherencia, no identidad, existencia del teléfono/correo, titularidad bancaria ni veracidad de descripciones. No se añaden formatos bancarios por entidad.
 - CCI de 20 dígitos: [Banco de la Nación](https://www.gob.pe/institucion/bn/noticias/1357021-que-es-el-codigo-interbancario-cci-y-por-que-debes-conocerlo).
+
+## Aplicación de reglas a Planilla y Temporal
+
+Las reglas existentes del formulario completo se mantienen para Planilla. Temporal reutiliza exclusivamente identidad/contacto, domicilio, contacto de emergencia y cuenta de sueldo: 24 campos, con apellido materno cuando corresponda y referencia opcional. Mantiene edad de 18 a 60 años, validación de documentos, nombres, contactos, catálogos, ubicación, cuenta y CCI.
+
+El tipo se fija en el servidor (`planilla` o `temporal`) y no cambia al editar. Los campos fuera de la lista permitida de Temporal se ignoran; no se validan ni guardan estudios, AFP, tallas, discapacidad, CTS o datos familiares/sociales. Discapacidad no preguntada queda como `NULL` y sigue siendo obligatoria para Planilla. La aprobación temporal exige cuenta de sueldo; Planilla conserva las condiciones de AFP. Las restricciones de unicidad de documento, teléfono y correo abarcan ambos tipos.
+
+Las pruebas de Temporal están en `onboarding/test_temporary.py`; la migración se comprueba en `onboarding/test_migrations.py`.

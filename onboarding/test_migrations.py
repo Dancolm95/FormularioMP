@@ -103,3 +103,32 @@ class RemoveDependentsMigrationTests(TransactionTestCase):
             self.assertFalse(actor.user_permissions.filter(pk=permission.pk).exists())
         finally:
             MigrationExecutor(connection).migrate(latest)
+
+
+class RegistrationTypeMigrationTests(TransactionTestCase):
+    def test_existing_records_become_planilla_without_changing_answers_or_state(self):
+        previous = [("onboarding", "0005_remove_dependents")]
+        latest = MigrationExecutor(connection).loader.graph.leaf_nodes("onboarding")
+        try:
+            MigrationExecutor(connection).migrate(previous)
+            old_apps = MigrationExecutor(connection).loader.project_state(previous).apps
+            Employee = old_apps.get_model("onboarding", "Employee")
+            fields = [field.name for field in Employee._meta.fields]
+            for index, (version, disability, status) in enumerate(((1, False, "pendiente"), (2, True, "aprobado")), start=1):
+                Employee.objects.create(
+                    document_type="DNI", document_number=f"{index:08d}",
+                    birth_date=date(1990, 1, 1), form_version=version,
+                    disability=disability, status=status, cuspp="CUSPP12345",
+                    pension_commission="Flujo", pension_regime="AFP Integra",
+                )
+            before = list(Employee.objects.order_by("pk").values(*fields))
+            MigrationExecutor(connection).migrate(latest)
+            current = MigrationExecutor(connection).loader.project_state(latest).apps
+            Employee = current.get_model("onboarding", "Employee")
+            self.assertEqual(list(Employee.objects.order_by("pk").values(*fields)), before)
+            self.assertEqual(set(Employee.objects.values_list("registration_type", flat=True)), {"planilla"})
+            field = Employee._meta.get_field("registration_type")
+            self.assertEqual(field.choices, [("planilla", "Planilla"), ("temporal", "Temporal")])
+            self.assertTrue(Employee._meta.get_field("disability").null)
+        finally:
+            MigrationExecutor(connection).migrate(latest)

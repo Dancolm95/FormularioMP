@@ -9,6 +9,13 @@ from .validators import (InputRulesMixin, birth_date_limits, configure_phone,
 
 YES_NO = (("", "Seleccione"), ("true", "Sí"), ("false", "No"))
 
+TEMPORARY_EMPLOYEE_FIELDS = (
+    "document_type", "document_number", "paternal_surname", "maternal_surname",
+    "given_names", "sex", "nationality", "birth_date", "marital_status", "phone", "email",
+    "emergency_name", "emergency_relationship", "emergency_phone",
+    "department", "province", "district", "address", "address_reference",
+)
+
 
 def catalog_choices(category):
     return [("", "Seleccione")] + [
@@ -33,7 +40,8 @@ class CatalogLocationMixin(InputRulesMixin):
 
     def setup_options(self):
         for field, category in self.catalog_fields.items():
-            self.fields[field].widget = forms.Select(choices=catalog_choices(category))
+            if field in self.fields:
+                self.fields[field].widget = forms.Select(choices=catalog_choices(category))
         selected_department = (
             self.data.get(self.add_prefix("department"))
             if self.is_bound
@@ -207,6 +215,9 @@ class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
     def __init__(self, *args, public=False, **kwargs):
         self.public = public
         super().__init__(*args, **kwargs)
+        self.is_temporary = self.instance.is_temporary
+        if self.is_temporary:
+            self.fields = {name: self.fields[name] for name in TEMPORARY_EMPLOYEE_FIELDS}
         self.setup_options()
         for boolean_name in ('disability', 'essalud_vida'):
             if isinstance(self.initial.get(boolean_name), bool):
@@ -223,18 +234,20 @@ class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
             "address_reference",
             "health_plan",
         ):
-            self.fields[name].required = False
+            if name in self.fields:
+                self.fields[name].required = False
         self.fields["document_number"].widget.attrs["autocomplete"] = "off"
         if public:
             for name in ("health_plan", "pension_commission", "cuspp", "essalud_vida"):
-                self.fields.pop(name)
+                self.fields.pop(name, None)
         for name in ("phone", "emergency_phone"):
             configure_phone(self.fields[name])
         earliest, latest = birth_date_limits()
         self.fields["birth_date"].widget.attrs.update({"min": earliest.isoformat(), "max": latest.isoformat()})
         self.fields["birth_date"].help_text = "Edad permitida: de 18 a 60 años cumplidos."
-        self.fields["graduation_year"].widget.attrs.update({"min": 1000, "max": timezone.localdate().year, "data-graduation-year": "true"})
-        self.fields["graduation_year"].help_text = "Cuatro dígitos, entre su año de nacimiento y el año actual."
+        if "graduation_year" in self.fields:
+            self.fields["graduation_year"].widget.attrs.update({"min": 1000, "max": timezone.localdate().year, "data-graduation-year": "true"})
+            self.fields["graduation_year"].help_text = "Cuatro dígitos, entre su año de nacimiento y el año actual."
 
     def clean_document_number(self):
         return validate_document(
@@ -270,6 +283,8 @@ class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        if self.is_temporary:
+            return data
         year, birth = data.get("graduation_year"), data.get("birth_date")
         if year is not None and (year > timezone.localdate().year or (birth and year < birth.year)):
             self.add_error("graduation_year", "El año de egreso debe estar entre su año de nacimiento y el año actual.")

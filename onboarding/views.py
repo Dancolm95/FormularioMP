@@ -81,7 +81,18 @@ EMPLOYEE_GROUPS = [
 ]
 
 
-def grouped_fields(form):
+TEMPORARY_GROUPS = [
+    ("Datos personales", EMPLOYEE_GROUPS[0][1] + ["phone", "email"]),
+    ("Contacto de emergencia", EMPLOYEE_GROUPS[-1][1]),
+    ("Dirección", ["department", "province", "district", "address", "address_reference"]),
+]
+
+
+def grouped_fields(form, salary_form):
+    if form.is_temporary:
+        groups = [(title, [form[name] for name in fields]) for title, fields in TEMPORARY_GROUPS]
+        groups.insert(1, ("Datos de pago", list(salary_form)))
+        return groups
     return [
         (
             "Pensión" if title == "Seguro de salud y pensión" and "health_plan" not in form.fields else title,
@@ -93,6 +104,8 @@ def grouped_fields(form):
 def registration_errors(forms, formsets):
     errors = []
     for title, formset in formsets:
+        if formset is None:
+            continue
         errors.extend(("", title, str(error)) for error in formset.non_form_errors())
         forms += [
             (f"{title} {index + 1}", form)
@@ -100,6 +113,8 @@ def registration_errors(forms, formsets):
             if not form.cleaned_data.get("DELETE", False)
         ]
     for title, form in forms:
+        if form is None:
+            continue
         for name, messages in form.errors.items():
             field = form[name] if name in form.fields else None
             target = field.id_for_label if field and not field.is_hidden else ""
@@ -131,8 +146,8 @@ def limited(request, scope, limit, include_ip=True):
     )
 
 
-def register(request):
-    employee = Employee(form_version=2)
+def register(request, registration_type=Employee.RegistrationType.PLANILLA):
+    employee = Employee(form_version=2, registration_type=registration_type)
     if request.method == "POST" and limited(request, "register", 10):
         return render(request, "onboarding/limited.html", status=429)
     if request.method == "POST":
@@ -157,26 +172,29 @@ def register(request):
     submitted = request.POST if request.method == "POST" else None
     employee_form = EmployeeForm(submitted, instance=employee, prefix="emp", public=True)
     salary_form = PaymentForm(submitted, prefix="salary")
-    supplemental_form = SupplementalForm(submitted, instance=employee, prefix="supp")
-    family_members = FamilyMemberFormSet(submitted, instance=employee, prefix="family")
+    supplemental_form = None if employee.is_temporary else SupplementalForm(submitted, instance=employee, prefix="supp")
+    family_members = None if employee.is_temporary else FamilyMemberFormSet(submitted, instance=employee, prefix="family")
     if request.method == "POST":
-        supplemental_valid = supplemental_form.is_valid()
-        family_members.register_family = supplemental_form.cleaned_data.get("register_family")
+        supplemental_valid = True
+        if supplemental_form is not None:
+            supplemental_valid = supplemental_form.is_valid()
+            family_members.register_family = supplemental_form.cleaned_data.get("register_family")
         valid = all(
             (
                 employee_form.is_valid(),
                 salary_form.is_valid(),
                 supplemental_valid,
-                family_members.is_valid(),
+                family_members.is_valid() if family_members is not None else True,
             )
         )
         if valid:
             try:
                 with transaction.atomic():
                     employee = employee_form.save()
-                    supplemental_form.save()
-                    family_members.instance = employee
-                    family_members.save()
+                    if supplemental_form is not None:
+                        supplemental_form.save()
+                        family_members.instance = employee
+                        family_members.save()
                     salary = salary_form.save(commit=False)
                     salary.employee, salary.kind = employee, PaymentAccount.Kind.SALARY
                     salary.save()
@@ -193,9 +211,9 @@ def register(request):
             "employee_form": employee_form,
             "salary_form": salary_form,
             "supplemental_form": supplemental_form,
-            "supplemental_groups": supplemental_form.groups(),
+            "supplemental_groups": supplemental_form.groups() if supplemental_form is not None else [],
             "family_members": family_members,
-            "employee_groups": grouped_fields(employee_form),
+            "employee_groups": grouped_fields(employee_form, salary_form),
             "registration_errors": registration_errors(
                 [("Colaborador", employee_form), ("Cuenta de sueldo", salary_form),
                  ("Información adicional", supplemental_form)],
@@ -300,7 +318,15 @@ def hr_detail(request, pk):
         Employee.objects.prefetch_related("accounts", "family_members", "events__actor"),
         pk=pk,
     )
-    return render(request, "onboarding/hr_detail.html", {"employee": employee, "supplemental_sections": review_sections(employee)})
+    temporary_sections = [
+        (title, [(EmployeeForm.base_fields[name].label, getattr(employee, name)) for name in fields])
+        for title, fields in TEMPORARY_GROUPS
+    ] if employee.is_temporary else []
+    return render(request, "onboarding/hr_detail.html", {
+        "employee": employee,
+        "temporary_sections": temporary_sections,
+        "supplemental_sections": [] if employee.is_temporary else review_sections(employee),
+    })
 
 
 def snapshot(employee):
@@ -339,25 +365,28 @@ def hr_edit(request, pk):
     cts = employee.accounts.filter(kind=PaymentAccount.Kind.CTS).first()
     employee_form = EmployeeForm(request.POST or None, instance=employee, prefix="emp")
     salary_form = PaymentForm(request.POST or None, instance=salary, prefix="salary")
-    cts_form = PaymentForm(
+    cts_form = None if employee.is_temporary else PaymentForm(
         request.POST or None, instance=cts, prefix="cts", optional=True
     )
-    supplemental_form = SupplementalForm(request.POST or None, instance=employee, prefix="supp")
-    family_members = FamilyMemberFormSet(request.POST or None, instance=employee, prefix="family")
+    supplemental_form = None if employee.is_temporary else SupplementalForm(request.POST or None, instance=employee, prefix="supp")
+    family_members = None if employee.is_temporary else FamilyMemberFormSet(request.POST or None, instance=employee, prefix="family")
     if request.method == "POST":
-        supplemental_valid = supplemental_form.is_valid()
-        family_members.register_family = supplemental_form.cleaned_data.get("register_family")
+        supplemental_valid = True
+        if supplemental_form is not None:
+            supplemental_valid = supplemental_form.is_valid()
+            family_members.register_family = supplemental_form.cleaned_data.get("register_family")
         valid = all(
             (
                 employee_form.is_valid(),
                 salary_form.is_valid(),
-                cts_form.is_valid(),
+                cts_form.is_valid() if cts_form is not None else True,
                 supplemental_valid,
-                family_members.is_valid(),
+                family_members.is_valid() if family_members is not None else True,
             )
         )
         if (
             valid
+            and not employee.is_temporary
             and employee.status == Employee.Status.APPROVED
             and "AFP" in employee_form.cleaned_data["pension_regime"].upper()
         ):
@@ -371,12 +400,15 @@ def hr_edit(request, pk):
             try:
                 with transaction.atomic():
                     employee_form.save()
-                    supplemental_form.save()
-                    family_members.save()
+                    if supplemental_form is not None:
+                        supplemental_form.save()
+                        family_members.save()
                     for kind, form, existing in (
                         (PaymentAccount.Kind.SALARY, salary_form, salary),
                         (PaymentAccount.Kind.CTS, cts_form, cts),
                     ):
+                        if form is None:
+                            continue
                         if kind == PaymentAccount.Kind.CTS and not form.has_account:
                             if existing:
                                 existing.delete()
@@ -414,9 +446,9 @@ def hr_edit(request, pk):
             "salary_form": salary_form,
             "cts_form": cts_form,
             "supplemental_form": supplemental_form,
-            "supplemental_groups": supplemental_form.groups(),
+            "supplemental_groups": supplemental_form.groups() if supplemental_form is not None else [],
             "family_members": family_members,
-            "employee_groups": grouped_fields(employee_form),
+            "employee_groups": grouped_fields(employee_form, salary_form),
             "registration_errors": registration_errors(
                 [("Colaborador", employee_form), ("Cuenta de sueldo", salary_form),
                  ("Cuenta CTS", cts_form), ("Información adicional", supplemental_form)],
@@ -471,11 +503,12 @@ def hr_status(request, pk):
 
 
 @staff_required
-def export_xlsx(request):
+def export_xlsx(request, registration_type=Employee.RegistrationType.PLANILLA):
     response = HttpResponse(
-        build_export(),
+        build_export(registration_type),
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
-    response["Content-Disposition"] = 'attachment; filename="altas_colaboradores.xlsx"'
+    filename = "altas_temporales.xlsx" if registration_type == Employee.RegistrationType.TEMPORAL else "altas_colaboradores.xlsx"
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
     response["Cache-Control"] = "no-store"
     return response

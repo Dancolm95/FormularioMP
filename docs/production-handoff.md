@@ -68,3 +68,32 @@ Se aplicó `0005_remove_dependents` y se ejecutó `seed_catalogs` en la base loc
 La comparación de totales y huellas SHA-256 antes y después confirmó igualdad de colaboradores, cuentas, familiares, resto del historial, catálogos compartidos, ubicaciones e intentos registrados. Se comprobó además la ausencia de la tabla retirada, de sus dos categorías exclusivas y de la clave `dependents` en el historial. No se ingresaron los datos ficticios del navegador en esta base.
 
 Al terminar se retiraron los contenedores, la red y el volumen del proyecto aislado de pruebas. La aplicación local principal quedó iniciada con la versión corregida. La captura de la revisión con datos ficticios se conserva fuera del repositorio.
+
+## Entrega de Planilla y Temporal
+
+Esta ampliación añade `/registro/temporal/` con 24 campos y conserva `/registro/` para Planilla. RR. HH. comparte el panel y distingue las etiquetas **Planilla** y **Temporal**. El tipo se fija por la ruta, permanece al editar y no sustituye `form_version`. Los duplicados siguen siendo globales. Las secciones de Planilla mantienen sus reglas; Temporal solo exige sus cuatro secciones y cuenta de sueldo.
+
+Antes de iniciar la nueva imagen, aplicar todas las migraciones, incluida `0006_employee_registration_type`. Los registros anteriores quedan como Planilla sin cambios en respuestas o estados. Discapacidad admite `NULL` para los temporales que no responden esa pregunta; Planilla conserva su validación obligatoria.
+
+Las dos descargas requieren acceso de RR. HH. y contienen todos los estados de su tipo: **Descargar Planilla** conserva siete hojas y `altas_colaboradores.xlsx`; **Descargar Temporal**, `/rrhh/exportar/temporales/`, genera `altas_temporales.xlsx` con `Colaboradores` y `Cuentas`. El archivo temporal omite columnas ajenas a su formulario.
+
+Validación del 27 de noviembre de 2026 en el proyecto Docker aislado `formulariomp-temporal`, PostgreSQL 16, una base y un volumen propios, y puerto `18080`. Solo se utilizaron datos ficticios; la evidencia anterior conserva su contexto de versión.
+
+| Comprobación | Resultado |
+| --- | --- |
+| Suite Django | 58 pruebas aprobadas: regresión de Planilla, 24 campos de Temporal, campos adicionales ignorados, tipo fijo, duplicados entre tipos, edición/aprobación con historial y exportaciones separadas |
+| Migración de datos anteriores | Todos quedan como Planilla; respuestas, discapacidad, estados y `form_version` conservados |
+| Configuración y esquema | `check` sin incidencias; `makemigrations --check --dry-run` sin cambios |
+| Imagen Docker | Construcción y `collectstatic` correctos |
+| Navegador: Temporal | Exactamente 24 campos y cuatro secciones; ubicaciones encadenadas y envío recibido |
+| Navegador: Planilla | Apartados actuales presentes y envío completo recibido |
+| Navegador: RR. HH. | Columna Tipo con Planilla/Temporal, dos controles de descarga, ficha y edición temporal de 24 campos; dirección editada y aprobación con historial correctas |
+| Excel sobre los registros del navegador | Respuestas de ambas rutas verificadas con el cliente Django autenticado y abiertas con `openpyxl`: siete/dos hojas, un colaborador y una cuenta por tipo, relaciones y ceros iniciales correctos; dirección editada y estado aprobado conservados en Temporal |
+
+La automatización de descargas del navegador se interrumpió en la herramienta y no produjo un archivo verificable. Los controles y sus enlaces se comprobaron en pantalla; los archivos se verificaron mediante las mismas rutas del servidor sobre los datos ficticios creados desde el navegador. No se presenta esa comprobación como una descarga de navegador completada.
+
+### Actualización local de Planilla y Temporal
+
+Se aplicó `0006_employee_registration_type` en la base local existente y se inició la nueva imagen. Antes y después se compararon totales y huellas SHA-256 de todas las tablas propias, excluyendo únicamente la nueva columna: datos, respuestas, cuentas, historial, catálogos, ubicaciones e intentos permanecieron iguales. El colaborador existente quedó como Planilla. No se introdujeron registros ficticios en esta base.
+
+Las dos rutas públicas del puerto `8000` respondieron HTTP 200. Planilla conservó sus apartados y Temporal mostró exactamente 24 campos. Se retiraron los contenedores, la red y el volumen del entorno de validación; la aplicación local principal quedó iniciada. La captura del panel con los dos tipos y las descargas se conserva fuera del repositorio.

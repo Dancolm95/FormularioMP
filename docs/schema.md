@@ -14,7 +14,7 @@ erDiagram
 
 | Tabla | Clave | Datos principales y reglas |
 | --- | --- | --- |
-| `onboarding_employee` | `id UUID` | Identidad, contacto, estudios, salud/pensión, domicilio, tallas y emergencia; `status` (`pendiente`, `observado`, `aprobado`), notas y fechas. Únicos `(document_type, document_number)`, `phone` y `email` sin distinguir mayúsculas. |
+| `onboarding_employee` | `id UUID` | Tipo `registration_type` (`planilla`/`temporal`), identidad, contacto, estudios, salud/pensión, domicilio, tallas y emergencia; `status` (`pendiente`, `observado`, `aprobado`), notas y fechas. Únicos `(document_type, document_number)`, `phone` y `email` sin distinguir mayúsculas. |
 | `onboarding_paymentaccount` | `id UUID` | `employee_id` FK, `kind` (`SALARIO`, `CTS`), banco, tipo/número de cuenta, CCI, moneda y activo. Único `(employee_id, kind)`. Número de cuenta y CCI son texto. |
 | `onboarding_familymember` | `id UUID` | `employee_id` FK, parentesco, nombre, ocupación, nacimiento, convivencia y dependencia económica. La edad se calcula. |
 | `onboarding_reviewevent` | `id bigint` | `employee_id` FK, `actor_id` FK nullable a `auth_user`, acción, cambios JSONB y fecha. Un evento público no tiene actor. |
@@ -29,7 +29,7 @@ La migración `0004_unique_employee_contacts.py` normaliza teléfono personal a 
 ## Estados y datos derivados
 
 - `pendiente`: envío recibido o devuelto a revisión. `observado`: requiere nota. `aprobado`: RR. HH. validó el registro.
-- La aprobación de un afiliado AFP requiere `cuspp` y `pension_commission`. La edición de un registro aprobado no puede eliminar esos datos mientras conserve AFP.
+- La aprobación de un registro Planilla afiliado AFP requiere `cuspp` y `pension_commission`. La edición de un registro aprobado no puede eliminar esos datos mientras conserve AFP.
 - Nombre completo, edad y mes de cumpleaños se derivan de nombres y nacimiento. La edad se recalcula con la fecha actual de Lima.
 - El historial registra cambios y estados. Solo usuarios RR. HH. autenticados acceden a los datos y a la exportación.
 
@@ -46,3 +46,9 @@ La migración `0002_employee_allergies_detail_employee_blood_group_and_more.py` 
 ## Retirada de Derechohabientes
 
 La migración `0005_remove_dependents.py` elimina `onboarding_dependent` y sus registros. Limpia únicamente la clave `dependents` de los JSON del historial y conserva el resto del evento. También elimina los catálogos exclusivos `relationship` y `supporting_document` y el tipo de contenido del modelo con sus permisos. No modifica colaboradores, cuentas ni familiares. Las migraciones anteriores permanecen intactas; una reversión de esquema no recupera los datos borrados.
+
+## Tipos de registro
+
+La migración `0006_employee_registration_type.py` agrega `Employee.registration_type` con los valores `planilla` y `temporal` y valor inicial `planilla`, preservando los registros anteriores y `form_version`. También permite `Employee.disability = NULL`, para representar que Temporal no pregunta este dato; el formulario Planilla conserva su respuesta obligatoria.
+
+Ambos tipos comparten las tablas de colaboradores, cuentas e historial y sus restricciones únicas. Temporal crea únicamente colaborador y cuenta de sueldo en una transacción, y no valida ni guarda apartados adicionales. El tipo es fijo para el registro público y la edición de RR. HH. La aprobación temporal exige cuenta de sueldo y no exige AFP. El panel distingue ambos tipos y las exportaciones los separan en archivos de siete y dos hojas respectivamente.

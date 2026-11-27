@@ -42,12 +42,19 @@ class Location(models.Model):
 
 
 class Employee(models.Model):
+    class RegistrationType(models.TextChoices):
+        PLANILLA = "planilla", "Planilla"
+        TEMPORAL = "temporal", "Temporal"
+
     class Status(models.TextChoices):
         PENDING = "pendiente", "Pendiente"
         OBSERVED = "observado", "Observado"
         APPROVED = "aprobado", "Aprobado"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    registration_type = models.CharField(
+        max_length=8, choices=RegistrationType.choices, default=RegistrationType.PLANILLA
+    )
     status = models.CharField(
         max_length=12, choices=Status.choices, default=Status.PENDING
     )
@@ -72,7 +79,7 @@ class Employee(models.Model):
     pension_commission = models.CharField(max_length=30, blank=True)
     cuspp = models.CharField(max_length=30, blank=True)
     essalud_vida = models.BooleanField(null=True, blank=True)
-    disability = models.BooleanField()
+    disability = models.BooleanField(null=True, blank=True)
     department = models.CharField(max_length=80)
     province = models.CharField(max_length=80)
     district = models.CharField(max_length=80)
@@ -182,8 +189,12 @@ class Employee(models.Model):
         return str(MONTHS[self.birth_date.month]).upper()
 
     @property
+    def is_temporary(self):
+        return self.registration_type == self.RegistrationType.TEMPORAL
+
+    @property
     def is_afp(self):
-        return "AFP" in self.pension_regime.upper()
+        return not self.is_temporary and "AFP" in self.pension_regime.upper()
 
     def __str__(self):
         return f"{self.full_name} ({self.document_number})"

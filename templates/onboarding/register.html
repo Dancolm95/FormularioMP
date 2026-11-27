@@ -2,7 +2,7 @@
 {% block title %}Nuevo registro{% endblock %}
 {% block content %}
     <div class="page-intro">
-        <span class="eyebrow">NUEVO INGRESO</span>
+        <span class="eyebrow">NUEVO INGRESO · {{ employee_form.instance.get_registration_type_display }}</span>
         <h1>Datos del colaborador</h1>
         <p>Complete la información solicitada. Los campos con * son obligatorios. RR. HH. revisará el envío antes de aprobarlo.</p>
     </div>

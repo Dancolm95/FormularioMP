@@ -750,3 +750,9 @@ tr:last-child td {
 .supplemental-details dt { font-size: .85rem; color: var(--muted, #526071); }
 .supplemental-details dd { margin: .25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .family-age { margin: 1rem 0 0; }
+
+.export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px
+}

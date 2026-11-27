@@ -10,6 +10,7 @@
         </div>
     </section>
 {% endfor %}
+{% if not employee_form.is_temporary %}
 <section class="form-section">
     <div class="section-heading">
         <h2>Cuenta de sueldo</h2>
@@ -56,3 +57,5 @@
     {% endif %}
 </section>
 {% endfor %}
+
+{% endif %}

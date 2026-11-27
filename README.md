@@ -1,6 +1,6 @@
 # Formulario de alta de colaboradores
 
-Aplicación Django para registrar nuevos colaboradores desde un ordenador. El formulario público solo crea solicitudes. RR. HH. revisa, corrige, observa o aprueba desde `/rrhh/` y descarga un Excel con todos los estados.
+Aplicación Django para registrar nuevos colaboradores desde un ordenador. Los formularios públicos de Planilla y Temporal solo crean solicitudes. RR. HH. revisa, corrige, observa o aprueba desde `/rrhh/` y descarga Excel separados por tipo, con todos los estados.
 
 ## Organización del código
 
@@ -25,7 +25,7 @@ docker compose run --rm -it web python manage.py create_hr_user rrhh
 docker compose up -d web
 ```
 
-Abrir `http://localhost:8000/registro/` para el formulario y `http://localhost:8000/rrhh/` para el panel. Los valores de `.env.example` sirven **solo** para desarrollo; sustituir secretos y contraseñas antes de usar el sistema con datos reales.
+Abrir `http://localhost:8000/registro/` para Planilla, `http://localhost:8000/registro/temporal/` para Temporal y `http://localhost:8000/rrhh/` para el panel compartido. Los valores de `.env.example` sirven **solo** para desarrollo; sustituir secretos y contraseñas antes de usar el sistema con datos reales.
 
 ## Pruebas
 
@@ -50,10 +50,10 @@ Las pruebas usan una base PostgreSQL temporal creada por Django. Se usan mocks p
 
 - Las sesiones de RR. HH. terminan tras 12 horas desde el ingreso o 30 minutos sin actividad. Las contraseñas se guardan como hash Argon2; no se vencen ni se almacenan en texto claro.
 - Para cambiar una contraseña: `docker compose run --rm -it web python manage.py changepassword NOMBRE_USUARIO`.
-- El formulario público solicita únicamente régimen pensionario en la sección Pensión; no solicita plan de salud, EsSalud +Vida, CUSPP, comisión AFP ni cuenta CTS. La aprobación exige CUSPP y comisión si el régimen contiene `AFP`; RR. HH. puede completarlos al editar. La cuenta de sueldo, incluido CCI, es obligatoria para el envío. Los estudios son opcionales. Los datos de CTS existentes se conservan para la gestión interna.
+- El formulario público de Planilla solicita únicamente régimen pensionario en la sección Pensión; no solicita plan de salud, EsSalud +Vida, CUSPP, comisión AFP ni cuenta CTS. La aprobación exige CUSPP y comisión si el régimen contiene `AFP`; RR. HH. puede completarlos al editar. La cuenta de sueldo, incluido CCI, es obligatoria para el envío. Los estudios son opcionales. Los datos de CTS existentes se conservan para la gestión interna.
 - Los números de documento, cuenta y CCI se guardan como texto para conservar ceros iniciales. La edad y el mes de cumpleaños se calculan al consultar o exportar; no se guardan como columnas fijas.
 - Tipo y número de documento, teléfono personal y correo personal deben ser únicos entre colaboradores. El teléfono se guarda solo con dígitos y el correo en minúsculas. El formulario público comprueba duplicados al enviarse y muestra un aviso genérico; RR. HH. ve el campo repetido al editar. Si la migración `0004` detecta contactos duplicados en datos existentes, hay que corregirlos antes de aplicarla.
-- El Excel descargado incluye las siete hojas descritas al final de este documento, estados y claves internas. No usa fórmulas del archivo de referencia.
+- El Excel de Planilla incluye las siete hojas descritas al final de este documento, estados y claves internas. No usa fórmulas del archivo de referencia.
 - Los cambios de estado se guardan junto con su evento de historial en una sola transacción, con bloqueo del colaborador durante la operación.
 
 ## Actualización del formulario con los puntos 4 al 9
@@ -69,7 +69,7 @@ docker compose run --rm web python manage.py seed_catalogs
 docker compose up -d web
 ```
 
-La migración conserva los registros anteriores con `form_version=1` y mantiene sus estados. RR. HH. puede completarlos por sección; las secciones nuevas aún sin responder no bloquean las correcciones de datos previos. El formulario público crea registros versión 2 con todos los nuevos apartados obligatorios según sus reglas. No hay nuevos bloqueos de aprobación.
+La migración conserva los registros anteriores con `form_version=1` y mantiene sus estados. RR. HH. puede completarlos por sección; las secciones nuevas aún sin responder no bloquean las correcciones de datos previos. El formulario público de Planilla crea registros versión 2 con todos los nuevos apartados obligatorios según sus reglas. No hay nuevos bloqueos de aprobación.
 
 El Excel incluye, en este orden, `Colaboradores`, `Cuentas`, `Familiares`, `Salud`, `Vivienda y comunidad`, `Economía` y `Relaciones sociales`; esta última incluye ocio. La declaración de registro de familiares se agrega como última columna de `Colaboradores`. Las otras columnas existentes conservan su posición.
 
@@ -77,3 +77,17 @@ El Excel incluye, en este orden, `Colaboradores`, `Cuentas`, `Familiares`, `Salu
 - Limitar los permisos por usuarios para que solo un rol pueda descargar el excel.
 - Agregar verificación por segundo factor.
 - Agregar invitacione individuales para el llenado del formulario.
+
+## Planilla y Temporal
+
+El tipo se guarda en `Employee.registration_type`: `planilla` se muestra como **Planilla** y `temporal` como **Temporal**. La migración `0006_employee_registration_type` asigna Planilla a todos los registros existentes sin cambiar respuestas, estados ni `form_version`, y permite discapacidad sin respuesta para Temporal. El formulario de Planilla sigue exigiendo discapacidad.
+
+- `/registro/`: formulario de Planilla, con sus reglas y secciones actuales.
+- `/registro/temporal/`: 24 campos en cuatro secciones: datos personales (11), datos de pago para sueldo (5), contacto de emergencia (3) y dirección (5). Apellido materno y referencia conservan sus excepciones de obligatoriedad.
+- El servidor fija el tipo según la ruta y lo conserva al editar. Temporal ignora campos adicionales de Planilla, CTS y familiares; no inventa respuestas de salud. No hay conversión entre tipos.
+- `/rrhh/`: listado compartido con etiquetas Planilla/Temporal; la ficha y edición temporal muestran únicamente sus cuatro secciones, además de estado, notas e historial. Los estados y sus transacciones de auditoría se conservan. Temporal exige cuenta de sueldo y Planilla conserva las condiciones de AFP.
+- Documento, teléfono personal y correo siguen siendo únicos entre ambos tipos: una persona no puede volver a registrarse por el otro enlace.
+- **Descargar Planilla**, `/rrhh/exportar/`: siete hojas, únicamente registros Planilla, archivo `altas_colaboradores.xlsx`.
+- **Descargar Temporal**, `/rrhh/exportar/temporales/`: hojas `Colaboradores` y `Cuentas`, únicamente registros Temporal, archivo `altas_temporales.xlsx`. Colaboradores conserva los campos capturados y los metadatos de ID, estado, fechas y nota de RR. HH.; Cuentas conserva sus columnas y las cuentas de sueldo.
+
+Ambos Excel incluyen todos los estados de su tipo y requieren acceso de RR. HH. Se conservan ceros iniciales y protección de fórmulas. Para actualizar, construir la nueva imagen, ejecutar todas las migraciones antes de iniciarla y mantener los catálogos mediante `seed_catalogs`. La separación de tipos se controla mediante listas explícitas y el flujo compartido; no requiere servicios ni dependencias adicionales.

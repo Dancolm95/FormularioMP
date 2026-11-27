@@ -4,7 +4,7 @@
     <div class="page-intro">
         <a class="back" href="{% url 'rrhh_detail' employee.pk %}">← Volver a revisión</a>
         <h1>Editar datos</h1>
-        <p>{{ employee.full_name }} · Todos los cambios quedarán en el historial.</p>
+        <p>{{ employee.full_name }} · {{ employee.get_registration_type_display }} · Todos los cambios quedarán en el historial.</p>
     </div>
     <form method="post" class="main-form" novalidate>
         {% csrf_token %}

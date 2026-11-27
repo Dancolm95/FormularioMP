@@ -7,7 +7,10 @@
             <h1>Registros de ingreso</h1>
             <p>Revise, corrija y apruebe la información enviada.</p>
         </div>
-        <a class="button primary" href="{% url 'export_xlsx' %}">Descargar Excel</a>
+        <div class="export-actions">
+            <a class="button primary" href="{% url 'export_xlsx' %}">Descargar Registro Planilla</a>
+            <a class="button secondary" href="{% url 'export_temporary_xlsx' %}">Descargar Registro Temporal</a>
+        </div>
     </div>
     <div class="toolbar">
         <form method="get" class="filters">
@@ -30,6 +33,7 @@
             <thead>
                 <tr>
                     <th>Colaborador</th>
+                    <th>Tipo</th>
                     <th>Documento</th>
                     <th>Fecha de envío</th>
                     <th>Estado</th>
@@ -42,6 +46,7 @@
                         <td>
                             <strong>{{ item.full_name }}</strong>
                         </td>
+                        <td>{{ item.get_registration_type_display }}</td>
                         <td>{{ item.document_type }} · {{ item.document_number }}</td>
                         <td>{{ item.created_at|date:'d/m/Y H:i' }}</td>
                         <td>
@@ -53,7 +58,7 @@
                     </tr>
                 {% empty %}
                     <tr>
-                        <td colspan="5" class="empty">No se encontraron registros.</td>
+                        <td colspan="6" class="empty">No se encontraron registros.</td>
                     </tr>
                 {% endfor %}
             </tbody>
