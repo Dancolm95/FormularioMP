@@ -29,6 +29,33 @@ Abrir `http://localhost:8000/registro/` para Planilla, `http://localhost:8000/re
 
 ## Pruebas
 
+### Datos para demostración
+
+Después de aplicar las migraciones y cargar `seed_catalogs`, se pueden añadir dos
+colaboradores ficticios a la base local:
+
+```sh
+docker compose run --rm web python manage.py seed_demo
+```
+
+Si la imagen se construyó antes de añadir este comando, ejecutar primero
+`docker compose build web`.
+
+- **Ana María Pérez Rojas**, DNI `00000001`: Planilla (personal fijo), con cuenta
+  de sueldo, estudios, pensión AFP completa, un familiar y las secciones adicionales.
+- **Carlos Andrés García Flores**, DNI `00000002`: Temporal, con cuenta de sueldo,
+  contacto de emergencia y domicilio.
+
+Ambos quedan pendientes de revisión y se ven en `http://localhost:8000/rrhh/`,
+con una nota que los identifica como DEMO. Los correos usan `example.test` y todos
+los datos, incluidas las cuentas bancarias, son ficticios. No se crean cuentas de
+acceso; se utiliza el usuario RR. HH. existente. El comando valida con los mismos
+formularios de la aplicación y guarda todo en una transacción. Se puede repetir
+sin duplicar registros ni sobrescribir las ediciones de RR. HH.; si un documento,
+teléfono o correo ya pertenece a otro registro, se cancela la carga completa.
+
+### Ejecutar las pruebas
+
 ```sh
 docker compose run --rm web python manage.py test onboarding
 docker compose run --rm web python manage.py check
