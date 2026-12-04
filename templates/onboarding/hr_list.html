@@ -8,12 +8,18 @@
             <p>Revise, corrija y apruebe la información enviada.</p>
         </div>
         <div class="export-actions">
-            <a class="button primary" href="{% url 'export_xlsx' %}">Descargar Registro Planilla</a>
-            <a class="button secondary" href="{% url 'export_temporary_xlsx' %}">Descargar Registro Temporal</a>
+            <form id="export-planilla" method="post" action="{% url 'export_xlsx' %}">
+                {% csrf_token %}
+                <button class="button primary" disabled>Descargar Registro Planilla (<span>0</span>)</button>
+            </form>
+            <form id="export-temporal" method="post" action="{% url 'export_temporary_xlsx' %}">
+                {% csrf_token %}
+                <button class="button secondary" disabled>Descargar Registro Temporal (<span>0</span>)</button>
+            </form>
         </div>
     </div>
     <div class="toolbar">
-        <form method="get" class="filters">
+        <form method="get" class="filters" id="hr-filters">
             <input type="search"
                    name="q"
                    value="{{ query }}"
@@ -24,14 +30,24 @@
                     <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>
                 {% endfor %}
             </select>
+            <select name="tipo" aria-label="Tipo de trabajador">
+                <option value="">Todos los tipos</option>
+                {% for value, label in registration_types %}
+                    <option value="{{ value }}" {% if registration_type == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
             <button class="button secondary" type="submit">Buscar</button>
         </form>
-        <span>{{ total }} registros</span>
+        <span id="hr-total" aria-live="polite">{{ total }} registros</span>
     </div>
-    <div class="table-wrap">
+    <p class="muted">Marque las filas que desea descargar. La casilla superior selecciona toda esta página.
+        Al cambiar de página, buscar o aplicar un filtro, se borra la selección.</p>
+    <noscript>Active JavaScript para seleccionar y descargar registros.</noscript>
+    <div class="table-wrap" id="hr-selection">
         <table>
             <thead>
                 <tr>
+                    <th><input type="checkbox" aria-label="Seleccionar todas las filas de esta página" disabled></th>
                     <th>Colaborador</th>
                     <th>Tipo</th>
                     <th>Documento</th>
@@ -43,6 +59,9 @@
             <tbody>
                 {% for item in items %}
                     <tr>
+                        <td><input type="checkbox" name="ids" value="{{ item.pk }}"
+                                   form="export-{{ item.registration_type }}"
+                                   aria-label="Seleccionar a {{ item.full_name }}"></td>
                         <td>
                             <strong>{{ item.full_name }}</strong>
                         </td>
@@ -58,13 +77,19 @@
                     </tr>
                 {% empty %}
                     <tr>
-                        <td colspan="6" class="empty">No se encontraron registros.</td>
+                        <td colspan="7" class="empty">No se encontraron registros.</td>
                     </tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
-    {% if total > 200 %}
-        <p class="muted">Se muestran los primeros 200 resultados. Use la búsqueda para encontrar otro registro.</p>
-    {% endif %}
+    <nav class="toolbar" id="hr-pages" aria-label="Páginas de registros" {% if not items.has_other_pages %}hidden{% endif %}>
+            {% if items.has_previous %}
+                <a href="{% querystring page=items.previous_page_number %}">Anterior</a>
+            {% endif %}
+            <span>Página {{ items.number }} de {{ items.paginator.num_pages }}</span>
+            {% if items.has_next %}
+                <a href="{% querystring page=items.next_page_number %}">Siguiente</a>
+            {% endif %}
+        </nav>
 {% endblock %}

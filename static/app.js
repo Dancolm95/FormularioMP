@@ -19,7 +19,9 @@ document.addEventListener("DOMContentLoaded", () => {
     else if (value && field.name.endsWith("-document_number")) {
       const type = registrationForm.elements.namedItem(field.name.replace(/document_number$/, "document_type"));
       const normalized = value.replace(/\s/g, "").toUpperCase();
-      if (!(type?.value === "DNI" ? /^[0-9]{8}$/ : /^[A-Z0-9-]{4,24}$/).test(normalized)) message = type?.value === "DNI" ? "El DNI debe tener 8 dígitos." : "Ingrese un número de documento válido.";
+      if (type?.value === "DNI" && !/^[0-9]{8}$/.test(normalized)) message = "El DNI debe tener 8 dígitos.";
+      else if (type?.value === "Carnet de Extranjería" && !/^[0-9]{8,9}$/.test(normalized)) message = "El Carnet de Extranjería debe tener 8 o 9 dígitos.";
+      else if (!['DNI', 'Carnet de Extranjería'].includes(type?.value) && !/^[A-Z0-9-]{4,24}$/.test(normalized)) message = "Ingrese un número de documento válido.";
     } else if (value && field.dataset.graduationYear) {
       const birth = registrationForm.elements.namedItem("emp-birth_date")?.value;
       const year = Number(value);
@@ -68,7 +70,11 @@ document.addEventListener("DOMContentLoaded", () => {
     registrationForm.addEventListener("input", event => {
       if (event.target.getAttribute("aria-invalid") === "true") validateField(event.target);
     });
-    registrationForm.addEventListener("change", () => {
+    registrationForm.addEventListener("change", event => {
+      if (event.target.name?.endsWith("-document_type")) {
+        const number = registrationForm.elements.namedItem(event.target.name.replace(/document_type$/, "document_number"));
+        if (number?.value) validateField(number);
+      }
       for (const field of registrationForm.elements) if (field.getAttribute("aria-invalid") === "true") validateField(field);
     });
     registrationForm.addEventListener("submit", event => {
@@ -238,3 +244,98 @@ document.addEventListener("DOMContentLoaded", () => {
   form.addEventListener("input", totalExpenses);
   refreshDependencies(); totalExpenses(); familyAges(); renumberFamilies();
 });
+
+(() => {
+  const panel = document.getElementById("hr-selection");
+  if (!panel) return;
+
+  const all = panel.querySelector("thead input");
+  const rows = () => Array.from(panel.querySelectorAll('tbody input[name="ids"]'));
+  const buttons = document.querySelectorAll(".export-actions button");
+
+  function update() {
+    const visible = rows();
+    const checked = visible.filter(row => row.checked);
+    all.disabled = !visible.length;
+    all.checked = visible.length > 0 && checked.length === visible.length;
+    all.indeterminate = checked.length > 0 && checked.length < visible.length;
+    for (const button of buttons) {
+      const count = checked.filter(row => row.form === button.form).length;
+      button.querySelector("span").textContent = count;
+      button.disabled = !count;
+    }
+  }
+
+  panel.addEventListener("change", event => {
+    if (event.target === all) {
+      for (const row of rows()) row.checked = all.checked;
+    }
+    update();
+  });
+
+  window.addEventListener("pageshow", () => {
+    for (const row of rows()) row.checked = false;
+    update();
+  });
+
+  const filters = document.getElementById("hr-filters");
+  const total = document.getElementById("hr-total");
+  const pages = document.getElementById("hr-pages");
+  let timer;
+  let controller;
+  let requestNumber = 0;
+
+  async function refresh() {
+    const current = ++requestNumber;
+    controller?.abort();
+    controller = new AbortController();
+    const url = new URL(filters.action || location.pathname, location.href);
+    const values = new FormData(filters);
+    for (const key of ["q", "estado", "tipo"]) {
+      const value = String(values.get(key) || "").trim();
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    url.searchParams.delete("page");
+    try {
+      const response = await fetch(url, {signal: controller.signal, credentials: "same-origin"});
+      if (!response.ok || new URL(response.url).pathname !== url.pathname) throw new Error("search failed");
+      const documentResult = new DOMParser().parseFromString(await response.text(), "text/html");
+      if (current !== requestNumber) return;
+      const newTable = documentResult.querySelector("#hr-selection tbody");
+      const newTotal = documentResult.querySelector("#hr-total");
+      const newPages = documentResult.querySelector("#hr-pages");
+      if (!newTable || !newTotal || !newPages) throw new Error("incomplete results");
+      panel.querySelector("tbody").replaceWith(newTable);
+      total.textContent = newTotal.textContent;
+      pages.innerHTML = newPages.innerHTML;
+      pages.hidden = newPages.hidden;
+      history.replaceState(null, "", url);
+      update();
+    } catch (error) {
+      if (error.name !== "AbortError" && current === requestNumber) {
+        location.assign(url);
+      }
+    }
+  }
+
+  function schedule(delay) {
+    ++requestNumber;
+    controller?.abort();
+    clearTimeout(timer);
+    for (const row of rows()) row.checked = false;
+    update();
+    timer = setTimeout(refresh, delay);
+  }
+
+  filters.addEventListener("input", event => {
+    if (event.target.name === "q") schedule(250);
+  });
+  filters.addEventListener("change", event => {
+    if (event.target.name === "estado" || event.target.name === "tipo") schedule(0);
+  });
+  filters.addEventListener("submit", event => {
+    event.preventDefault();
+    schedule(0);
+  });
+})();

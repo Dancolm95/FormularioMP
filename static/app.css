@@ -552,16 +552,20 @@ main.shell {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-bottom: 18px
 }
 
 .filters {
   display: flex;
-  gap: 10px
+  gap: 10px;
+  flex-wrap: wrap
 }
 
 .filters input {
-  width: 300px
+  width: 300px;
+  max-width: 100%
 }
 
 .filters select {
@@ -756,3 +760,13 @@ tr:last-child td {
   flex-wrap: wrap;
   gap: 12px
 }
+
+#hr-selection input[type="checkbox"] {
+  width: 1.15rem;
+  height: 1.15rem;
+  cursor: pointer;
+  accent-color: #2563eb;
+}
+.export-actions button { display: inline-block; }
+.export-actions button:disabled { opacity: .6; cursor: not-allowed; }
+#hr-pages[hidden] { display: none; }

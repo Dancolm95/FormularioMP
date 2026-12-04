@@ -46,7 +46,7 @@ class SeedDemoTests(TestCase):
             self.assertTrue(salary.account_number.startswith("00"))
             for page in ("rrhh_detail", "rrhh_edit"):
                 self.assertEqual(self.client.get(reverse(page, args=[employee.pk])).status_code, 200)
-            workbook = load_workbook(io.BytesIO(build_export(employee.registration_type)))
+            workbook = load_workbook(io.BytesIO(build_export(employee.registration_type, [employee])))
             rows = list(workbook["Colaboradores"].values)
             self.assertEqual(len(rows), 2)
             self.assertIn(employee.document_number, rows[1])

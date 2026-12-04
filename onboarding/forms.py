@@ -30,7 +30,9 @@ def validate_document(document_type, number):
     number = re.sub(r"\s+", "", (number or "")).upper()
     if document_type == "DNI" and not re.fullmatch(r"[0-9]{8}", number):
         raise forms.ValidationError("El DNI debe tener 8 dígitos.")
-    if document_type != "DNI" and not re.fullmatch(r"[A-Z0-9-]{4,24}", number):
+    if document_type == "Carnet de Extranjería" and not re.fullmatch(r"[0-9]{8,9}", number):
+        raise forms.ValidationError("El Carnet de Extranjería debe tener 8 o 9 dígitos.")
+    if document_type not in ("DNI", "Carnet de Extranjería") and not re.fullmatch(r"[A-Z0-9-]{4,24}", number):
         raise forms.ValidationError("Ingrese un número de documento válido.")
     return number
 

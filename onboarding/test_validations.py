@@ -72,14 +72,27 @@ class FieldValidationTests(TestCase):
     def test_document_formats_and_invalid_email(self):
         from .models import CatalogOption
         CatalogOption.objects.create(category="document_type", label="Pasaporte")
+        CatalogOption.objects.create(category="document_type", label="Carnet de Extranjería")
         for kind, number, valid in (("DNI", "00123456", True), ("DNI", "00 123 456", True),
                                     ("DNI", "1234567", False), ("DNI", "123456789", False),
                                     ("DNI", "1234abcd", False), ("DNI", "１２３４５６７８", False),
+                                    ("Carnet de Extranjería", "1234567", False),
+                                    ("Carnet de Extranjería", "01234567", True),
+                                    ("Carnet de Extranjería", "012345678", True),
+                                    ("Carnet de Extranjería", "0123456789", False),
+                                    ("Carnet de Extranjería", "1234567A", False),
                                     ("Pasaporte", "ab-0123", True), ("Pasaporte", "AB/1234", False)):
             form = self.employee(document_type=kind, document_number=number)
             self.assertEqual(form.is_valid(), valid, form.errors)
             if valid:
                 self.assertEqual(form.cleaned_data["document_number"], number.replace(" ", "").upper())
+            if kind == "Carnet de Extranjería":
+                temporary = EmployeeForm(
+                    {**self.payload(), "emp-document_type": kind, "emp-document_number": number},
+                    instance=Employee(form_version=2, registration_type="temporal"),
+                    prefix="emp", public=True,
+                )
+                self.assertEqual(temporary.is_valid(), valid, temporary.errors)
         for email in ("sin-correo", "ana@", "ana ejemplo@example.test"):
             form = self.employee(email=email)
             self.assertFalse(form.is_valid())

@@ -2,6 +2,9 @@ import hashlib
 import os
 import time
 from datetime import timedelta
+from uuid import UUID
+
+from django.core.paginator import Paginator
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -285,12 +288,18 @@ def hr_logout(request):
     return redirect("rrhh_login")
 
 
+HR_PAGE_SIZE = 200
+
+
 @staff_required
 def hr_list(request):
     items = Employee.objects.all()
     status = request.GET.get("estado", "")
     if status in Employee.Status.values:
         items = items.filter(status=status)
+    registration_type = request.GET.get("tipo", "")
+    if registration_type in Employee.RegistrationType.values:
+        items = items.filter(registration_type=registration_type)
     query = request.GET.get("q", "").strip()[:100]
     if query:
         items = items.filter(
@@ -299,15 +308,18 @@ def hr_list(request):
             | Q(paternal_surname__icontains=query)
             | Q(maternal_surname__icontains=query)
         )
+    pages = Paginator(items.order_by("-created_at", "pk"), HR_PAGE_SIZE)
     return render(
         request,
         "onboarding/hr_list.html",
         {
-            "items": items[:200],
+            "items": pages.get_page(request.GET.get("page")),
             "status": status,
+            "registration_type": registration_type,
             "query": query,
-            "total": items.count(),
+            "total": pages.count,
             "view_statuses": Employee.Status.choices,
+            "registration_types": Employee.RegistrationType.choices,
         },
     )
 
@@ -503,9 +515,32 @@ def hr_status(request, pk):
 
 
 @staff_required
+@require_POST
 def export_xlsx(request, registration_type=Employee.RegistrationType.PLANILLA):
+    ids = request.POST.getlist("ids")
+    if not 1 <= len(ids) <= HR_PAGE_SIZE:
+        messages.error(request, f"Seleccione entre 1 y {HR_PAGE_SIZE} colaboradores.")
+        return redirect("rrhh_list")
+    try:
+        selected = [UUID(value) for value in ids]
+    except ValueError:
+        messages.error(request, "La selección no es válida. Vuelva a marcar las filas.")
+        return redirect("rrhh_list")
+
+    relations = ["accounts"]
+    if registration_type == Employee.RegistrationType.PLANILLA:
+        relations.append("family_members")
+    employees = list(
+        Employee.objects.filter(pk__in=selected, registration_type=registration_type)
+        .order_by("created_at", "pk")
+        .prefetch_related(*relations)
+    )
+    if len(employees) != len(ids):
+        messages.error(request, "Revise la selección. Hay registros repetidos, de otro tipo o que ya no existen.")
+        return redirect("rrhh_list")
+
     response = HttpResponse(
-        build_export(registration_type),
+        build_export(registration_type, employees),
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     filename = "altas_temporales.xlsx" if registration_type == Employee.RegistrationType.TEMPORAL else "altas_colaboradores.xlsx"

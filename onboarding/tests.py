@@ -108,6 +108,64 @@ class RegistrationFlowTests(TestCase):
         })
         return data
 
+    def test_paged_selection_and_export_validation(self):
+        from copy import copy
+        from uuid import uuid4
+
+        from django.test import Client
+
+        original = self.create_registration()
+        rows = []
+        for i in range(200):
+            row = copy(original)
+            row.pk = uuid4()
+            row.document_number = f"{i:08d}"
+            row.phone = f"900{i:06d}"
+            row.email = f"row{i}@example.test"
+            row.registration_type = "temporal" if i % 2 else "planilla"
+            rows.append(row)
+        Employee.objects.bulk_create(rows)
+        self.client.force_login(self.staff)
+        url = reverse("rrhh_list")
+        filters = {"q": original.paternal_surname, "estado": original.status}
+        first = self.client.get(url, filters)
+        self.assertContains(first, 'name="ids"', count=200)
+        self.assertContains(first, "page=2")
+        self.assertNotContains(first, str(original.pk))
+        second = self.client.get(url, {**filters, "page": 2})
+        self.assertContains(second, 'name="ids"', count=1)
+        self.assertContains(second, str(original.pk))
+        planilla = self.client.get(url, {**filters, "tipo": "planilla"})
+        self.assertEqual(planilla.context["total"], 101)
+        self.assertContains(planilla, 'name="ids"', count=101)
+        self.assertContains(planilla, 'value="planilla" selected')
+        temporal = self.client.get(url, {"tipo": "temporal", "q": "row1@"})
+        self.assertEqual(temporal.context["total"], 0)
+        self.assertContains(temporal, "No se encontraron registros.")
+        document = self.client.get(url, {"tipo": "temporal", "q": rows[1].document_number})
+        self.assertEqual(document.context["total"], 1)
+        self.assertContains(document, str(rows[1].pk))
+        self.assertNotContains(document, str(rows[0].pk))
+
+        for route, chosen in [
+            ("export_xlsx", rows[:4:2]),
+            ("export_temporary_xlsx", rows[1:6:2]),
+        ]:
+            ids = [str(row.pk) for row in chosen]
+            response = self.client.post(reverse(route), {"ids": ids[::-1]})
+            book = load_workbook(io.BytesIO(response.content), read_only=True)
+            self.assertEqual([r[0] for r in list(book["Colaboradores"].values)[1:]], ids)
+            book.close()
+
+        export = reverse("export_xlsx")
+        for ids in ([], ["bad"], [uuid4()], [original.pk, rows[1].pk],
+                    [original.pk] * 2, [original.pk] * 201):
+            self.assertRedirects(self.client.post(export, {"ids": ids}), url,
+                                 fetch_redirect_response=False)
+        protected = Client(enforce_csrf_checks=True)
+        protected.force_login(self.staff)
+        self.assertEqual(protected.post(export, {"ids": original.pk}).status_code, 403)
+
     def create_registration(self):
         response = self.client.post(reverse("register"), self.payload())
         self.assertEqual(
@@ -344,7 +402,7 @@ class RegistrationFlowTests(TestCase):
             reverse("rrhh_status", args=[other.pk]),
             {"status": "observado", "note": "Verificar cuenta"},
         )
-        response = self.client.get(reverse("export_xlsx"))
+        response = self.client.post(reverse("export_xlsx"), {"ids": [other.pk, person.pk]})
         self.assertEqual(response.status_code, 200)
         book = load_workbook(io.BytesIO(response.content), read_only=True)
         self.assertEqual(
@@ -495,7 +553,7 @@ class RegistrationFlowTests(TestCase):
         self.client.force_login(self.staff)
         self.assertContains(self.client.get(reverse("rrhh_detail", args=[person.pk])), "Grupo sanguíneo")
         book = load_workbook(
-            io.BytesIO(self.client.get(reverse("export_xlsx")).content), read_only=True
+            io.BytesIO(self.client.post(reverse("export_xlsx"), {"ids": person.pk}).content), read_only=True
         )
         self.assertIn("Talla botas", next(book["Colaboradores"].values))
         self.assertIn("Grupo sanguíneo", next(book["Salud"].values))
@@ -644,7 +702,7 @@ class RegistrationFlowTests(TestCase):
         self.assertEqual(self.client.post(reverse("register"), data).status_code, 302)
         person = Employee.objects.get()
         self.client.force_login(self.staff)
-        book = load_workbook(io.BytesIO(self.client.get(reverse("export_xlsx")).content), read_only=True)
+        book = load_workbook(io.BytesIO(self.client.post(reverse("export_xlsx"), {"ids": person.pk}).content), read_only=True)
         for name in ["Familiares", "Salud", "Vivienda y comunidad", "Economía", "Relaciones sociales"]:
             self.assertEqual(book[name]["A2"].value, str(person.id))
             self.assertEqual(book[name]["C2"].value, person.document_number)
@@ -677,7 +735,7 @@ class RegistrationFlowTests(TestCase):
         person.register_family = None
         person.save()
         self.client.force_login(self.staff)
-        book = load_workbook(io.BytesIO(self.client.get(reverse("export_xlsx")).content), read_only=True)
+        book = load_workbook(io.BytesIO(self.client.post(reverse("export_xlsx"), {"ids": person.pk}).content), read_only=True)
         self.assertIsNone(book["Salud"]["E2"].value)
         self.assertEqual(list(book["Colaboradores"].values)[1][-1], "Sin completar")
 

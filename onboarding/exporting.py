@@ -53,7 +53,7 @@ def append_row(sheet, values):
     sheet.append(result)
 
 
-def build_export(registration_type=Employee.RegistrationType.PLANILLA):
+def build_export(registration_type, employees):
     temporary = registration_type == Employee.RegistrationType.TEMPORAL
     workbook = Workbook(write_only=True)
     people = workbook.create_sheet("Colaboradores")
@@ -143,12 +143,7 @@ def build_export(registration_type=Employee.RegistrationType.PLANILLA):
         ])
         for sheet, fields in supplemental_sheets.values():
             append_row(sheet, identifiers + [label for _, label in fields])
-    relations = ("accounts",) if temporary else ("accounts", "family_members")
-    for person in (
-        Employee.objects.filter(registration_type=registration_type).order_by("created_at")
-        .prefetch_related(*relations)
-        .iterator(chunk_size=100)
-    ):
+    for person in employees:
         values = [
             str(person.id),
             person.status,
