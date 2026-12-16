@@ -1,7 +1,9 @@
 import hashlib
+import logging
 import os
 import time
 from datetime import timedelta
+from pathlib import PurePath
 from uuid import UUID
 
 from django.core.paginator import Paginator
@@ -12,19 +14,25 @@ from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import user_passes_test
 from django.contrib.auth.forms import AuthenticationForm
-from django.db import IntegrityError, transaction
+from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import Q
-from django.http import HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST, require_safe
 
+from .attachment_forms import ApplicantAttachmentsForm
+from .attachment_storage import (
+    AttachmentServiceUnavailable, AttachmentStore, MalwareDetected, S3_ERRORS, scan_attachment,
+)
 from .exporting import build_export
 from .forms import EmployeeForm, PaymentForm
-from .models import Employee, Location, PaymentAccount, RateLimitAttempt, ReviewEvent
+from .models import ApplicantAttachment, Employee, Location, PaymentAccount, RateLimitAttempt, ReviewEvent
 from .supplemental_forms import SupplementalForm, FamilyMemberFormSet
 from .supplemental import review_sections
 from .validators import validate_phone
+
+logger = logging.getLogger(__name__)
 
 EMPLOYEE_GROUPS = [
     (
@@ -151,6 +159,8 @@ def limited(request, scope, limit, include_ip=True):
 
 def register(request, registration_type=Employee.RegistrationType.PLANILLA):
     employee = Employee(form_version=2, registration_type=registration_type)
+    doc_type = ""
+    status = 200
     if request.method == "POST" and limited(request, "register", 10):
         return render(request, "onboarding/limited.html", status=429)
     if request.method == "POST":
@@ -175,6 +185,10 @@ def register(request, registration_type=Employee.RegistrationType.PLANILLA):
     submitted = request.POST if request.method == "POST" else None
     employee_form = EmployeeForm(submitted, instance=employee, prefix="emp", public=True)
     salary_form = PaymentForm(submitted, prefix="salary")
+    attachment_form = ApplicantAttachmentsForm(
+        submitted, request.FILES if submitted is not None else None,
+        prefix="attachments", document_type=doc_type, is_temporary=employee.is_temporary,
+    )
     supplemental_form = None if employee.is_temporary else SupplementalForm(submitted, instance=employee, prefix="supp")
     family_members = None if employee.is_temporary else FamilyMemberFormSet(submitted, instance=employee, prefix="family")
     if request.method == "POST":
@@ -186,44 +200,77 @@ def register(request, registration_type=Employee.RegistrationType.PLANILLA):
             (
                 employee_form.is_valid(),
                 salary_form.is_valid(),
+                attachment_form.is_valid(),
                 supplemental_valid,
                 family_members.is_valid() if family_members is not None else True,
             )
         )
         if valid:
             try:
-                with transaction.atomic():
-                    employee = employee_form.save()
-                    if supplemental_form is not None:
-                        supplemental_form.save()
-                        family_members.instance = employee
-                        family_members.save()
-                    salary = salary_form.save(commit=False)
-                    salary.employee, salary.kind = employee, PaymentAccount.Kind.SALARY
-                    salary.save()
-                    ReviewEvent.objects.create(
-                        employee=employee, action="envío público"
-                    )
-                return redirect("thanks")
+                save_registration(employee_form, salary_form, supplemental_form, family_members, attachment_form.attachments)
             except IntegrityError:
                 return render(request, "onboarding/unavailable.html", status=400)
+            except MalwareDetected as error:
+                attachment_form.add_error(error.category, "El archivo no superó el análisis de seguridad. Seleccione otra copia.")
+            except (AttachmentServiceUnavailable, DatabaseError, *S3_ERRORS) as error:
+                logger.warning("El servicio de adjuntos no completó un registro (%s)", type(error).__name__)
+                attachment_form.add_error(None, "No se pudieron guardar los adjuntos. Vuelva a seleccionarlos e intente nuevamente en unos minutos.")
+                status = 503
+            else:
+                return redirect("thanks")
     return render(
         request,
         "onboarding/register.html",
         {
             "employee_form": employee_form,
             "salary_form": salary_form,
+            "attachment_form": attachment_form,
+            "files_need_reselection": bool(request.FILES) if submitted is not None else False,
             "supplemental_form": supplemental_form,
             "supplemental_groups": supplemental_form.groups() if supplemental_form is not None else [],
             "family_members": family_members,
             "employee_groups": grouped_fields(employee_form, salary_form),
             "registration_errors": registration_errors(
-                [("Colaborador", employee_form), ("Cuenta de sueldo", salary_form),
+                [("Colaborador", employee_form), ("Cuenta de sueldo", salary_form), ("Adjuntos", attachment_form),
                  ("Información adicional", supplemental_form)],
                 [("Familiar", family_members)],
             ) if request.method == "POST" else [],
-        },
+        }, status=status,
     )
+
+
+def save_registration(employee_form, salary_form, supplemental_form, family_members, attachments):
+    for attachment in attachments:
+        scan_attachment(attachment)
+    employee = employee_form.instance
+    store = AttachmentStore()
+    uploaded = store.upload(employee, attachments)
+    try:
+        with transaction.atomic():
+            employee_form.save()
+            if supplemental_form is not None:
+                supplemental_form.save()
+                family_members.instance = employee
+                family_members.save()
+            salary = salary_form.save(commit=False)
+            salary.employee, salary.kind = employee, PaymentAccount.Kind.SALARY
+            salary.save()
+            ReviewEvent.objects.create(employee=employee, action="envío público")
+            ApplicantAttachment.objects.bulk_create(uploaded)
+    except IntegrityError:
+        store.discard(uploaded)
+        raise
+    except DatabaseError:
+        # A lost connection during COMMIT may leave a complete registration.
+        try:
+            confirmed = ApplicantAttachment.objects.filter(pk__in=[item.pk for item in uploaded]).exists()
+        except DatabaseError:
+            logger.warning("No se pudo verificar la transacción de adjuntos (%s)", employee.pk)
+        else:
+            if confirmed:
+                return
+            store.discard(uploaded)
+        raise
 
 
 def thanks(request):
@@ -327,7 +374,7 @@ def hr_list(request):
 @staff_required
 def hr_detail(request, pk):
     employee = get_object_or_404(
-        Employee.objects.prefetch_related("accounts", "family_members", "events__actor"),
+        Employee.objects.prefetch_related("accounts", "family_members", "events__actor", "attachments"),
         pk=pk,
     )
     temporary_sections = [
@@ -339,6 +386,31 @@ def hr_detail(request, pk):
         "temporary_sections": temporary_sections,
         "supplemental_sections": [] if employee.is_temporary else review_sections(employee),
     })
+
+
+@staff_required
+@require_safe
+def hr_download_attachment(request, pk, attachment_id):
+    attachment = get_object_or_404(ApplicantAttachment, pk=attachment_id, employee_id=pk)
+    try:
+        stored = AttachmentStore().download(attachment)
+    except (AttachmentServiceUnavailable, *S3_ERRORS) as error:
+        if getattr(error, "response", {}).get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+            logger.warning("Falta un archivo de la ficha (%s)", attachment.pk)
+            raise Http404("El archivo no está disponible.") from error
+        logger.warning("No se pudo recuperar un adjunto (%s)", attachment.pk)
+        return HttpResponse("El archivo no está disponible en este momento. Intente nuevamente.", status=503)
+    if stored.get("ContentLength") != attachment.size:
+        stored["Body"].close()
+        logger.warning("El tamaño del objeto no coincide con el adjunto (%s)", attachment.pk)
+        return HttpResponse("El archivo no está disponible en este momento.", status=503)
+    extension = {"application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png"}[attachment.content_type]
+    stem = "".join(char for char in PurePath(attachment.original_name).stem if char.isprintable()).strip(". ")
+    response = FileResponse(stored["Body"], as_attachment=True, filename=f"{stem or attachment.category}{extension}",
+                            content_type=attachment.content_type)
+    response["Content-Length"] = attachment.size
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 def snapshot(employee):

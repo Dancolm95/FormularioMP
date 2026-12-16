@@ -8,6 +8,7 @@ La fuente de verdad son las migraciones de `onboarding/migrations/`. `onboarding
 erDiagram
     EMPLOYEE ||--|{ PAYMENT_ACCOUNT : tiene
     EMPLOYEE ||--o{ FAMILY_MEMBER : registra
+    EMPLOYEE ||--o{ APPLICANT_ATTACHMENT : adjunta
     EMPLOYEE ||--o{ REVIEW_EVENT : historial
     AUTH_USER ||--o{ REVIEW_EVENT : realiza
 ```
@@ -17,6 +18,7 @@ erDiagram
 | `onboarding_employee` | `id UUID` | Tipo `registration_type` (`planilla`/`temporal`), identidad, contacto, estudios, salud/pensión, domicilio, tallas y emergencia; `status` (`pendiente`, `observado`, `aprobado`), notas y fechas. Únicos `(document_type, document_number)`, `phone` y `email` sin distinguir mayúsculas. |
 | `onboarding_paymentaccount` | `id UUID` | `employee_id` FK, `kind` (`SALARIO`, `CTS`), banco, tipo/número de cuenta, CCI, moneda y activo. Único `(employee_id, kind)`. Número de cuenta y CCI son texto. |
 | `onboarding_familymember` | `id UUID` | `employee_id` FK, parentesco, nombre, ocupación, nacimiento, convivencia y dependencia económica. La edad se calcula. |
+| `onboarding_applicantattachment` | `id UUID` | `employee_id` FK protegida ante el borrado del colaborador, categoría, clave única del objeto en S3, nombre original, MIME detectado, tamaño en bytes y fecha. Cada categoría admite un archivo por colaborador, salvo los DNI de hijos. |
 | `onboarding_reviewevent` | `id bigint` | `employee_id` FK, `actor_id` FK nullable a `auth_user`, acción, cambios JSONB y fecha. Un evento público no tiene actor. |
 | `onboarding_catalogoption` | `id bigint` | Categoría, etiqueta, orden y activo. Único `(category, label)`. |
 | `onboarding_location` | `id bigint` | Departamento, provincia y distrito. Único por la terna. |
@@ -51,4 +53,4 @@ La migración `0005_remove_dependents.py` elimina `onboarding_dependent` y sus r
 
 La migración `0006_employee_registration_type.py` agrega `Employee.registration_type` con los valores `planilla` y `temporal` y valor inicial `planilla`, preservando los registros anteriores y `form_version`. También permite `Employee.disability = NULL`, para representar que Temporal no pregunta este dato; el formulario Planilla conserva su respuesta obligatoria.
 
-Ambos tipos comparten las tablas de colaboradores, cuentas e historial y sus restricciones únicas. Temporal crea únicamente colaborador y cuenta de sueldo en una transacción, y no valida ni guarda apartados adicionales. El tipo es fijo para el registro público y la edición de RR. HH. La aprobación temporal exige cuenta de sueldo y no exige AFP. El panel distingue ambos tipos y las exportaciones los separan en archivos de siete y dos hojas respectivamente.
+Ambos tipos comparten las tablas de colaboradores, cuentas, adjuntos e historial y sus restricciones únicas. El alta temporal guarda colaborador, cuenta de sueldo, referencias a adjuntos e historial en una transacción de PostgreSQL. Los archivos se guardan primero en un bucket privado. El tipo es fijo para el registro público y la edición de RR. HH. La aprobación temporal exige cuenta de sueldo. El panel distingue ambos tipos y las exportaciones los separan en archivos de siete y dos hojas respectivamente.

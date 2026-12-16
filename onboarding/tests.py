@@ -13,9 +13,10 @@ from .exporting import safe_excel
 from .models import CatalogOption, Employee, Location, ReviewEvent, FamilyMember
 from .supplemental import CATALOGS, FIELDS
 from .supplemental_forms import SupplementalForm, FamilyMemberFormSet
+from .test_attachment_helpers import RegistrationUploadsMixin
 
 
-class RegistrationFlowTests(TestCase):
+class RegistrationFlowTests(RegistrationUploadsMixin, TestCase):
     @classmethod
     def setUpTestData(cls):
         choices = {
@@ -167,7 +168,7 @@ class RegistrationFlowTests(TestCase):
         self.assertEqual(protected.post(export, {"ids": original.pk}).status_code, 403)
 
     def create_registration(self):
-        response = self.client.post(reverse("register"), self.payload())
+        response = self.post_registration(self.payload())
         self.assertEqual(
             response.status_code,
             302,
@@ -209,7 +210,7 @@ class RegistrationFlowTests(TestCase):
             "dep-0-id": "invalid-old-id", "dep-0-document_number": "invalid",
             "dep-0-given_names": "OLD DEPENDENT DATA", "dep-0-birth_date": "invalid",
         })
-        self.assertEqual(self.client.post(reverse("register"), data).status_code, 302)
+        self.assertEqual(self.post_registration(data).status_code, 302)
         person = Employee.objects.get()
         self.assertEqual(person.accounts.count(), 1)
         self.assertFalse(person.family_members.exists())
@@ -230,7 +231,7 @@ class RegistrationFlowTests(TestCase):
             "emp-email": "", "salary-cci": "", "cts-bank": "Banco de prueba",
             "supp-leisure_activities": "",
         })
-        response = self.client.post(reverse("register"), data)
+        response = self.post_registration(data)
         self.assertContains(response, "No se envió el registro.")
         for target in ("emp-email", "salary-cci", "supp-leisure_activities"):
             self.assertContains(response, f'href="#id_{target}"')
@@ -287,12 +288,12 @@ class RegistrationFlowTests(TestCase):
     def test_required_payment_and_duplicate_document(self):
         data = self.payload()
         data["salary-cci"] = ""
-        response = self.client.post(reverse("register"), data)
+        response = self.post_registration(data)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Complete este dato de la cuenta")
         self.assertEqual(Employee.objects.count(), 0)
         self.create_registration()
-        response = self.client.post(reverse("register"), self.payload())
+        response = self.post_registration(self.payload())
         self.assertEqual(response.status_code, 400)
         self.assertContains(
             response, "No fue posible registrar estos datos", status_code=400
@@ -307,7 +308,7 @@ class RegistrationFlowTests(TestCase):
             "emp-phone": "999 888 777",
             "emp-email": "otra@example.test",
         })
-        response = self.client.post(reverse("register"), phone_duplicate)
+        response = self.post_registration(phone_duplicate)
         self.assertEqual(response.status_code, 400)
         self.assertContains(response, "No fue posible registrar estos datos", status_code=400)
 
@@ -317,7 +318,7 @@ class RegistrationFlowTests(TestCase):
             "emp-phone": "977665544",
             "emp-email": "ANA@EXAMPLE.TEST",
         })
-        response = self.client.post(reverse("register"), email_duplicate)
+        response = self.post_registration(email_duplicate)
         self.assertEqual(response.status_code, 400)
         self.assertContains(response, "No fue posible registrar estos datos", status_code=400)
         self.assertEqual(Employee.objects.count(), 1)
@@ -330,7 +331,7 @@ class RegistrationFlowTests(TestCase):
             "emp-phone": "977665544",
             "emp-email": "otra@example.test",
         })
-        self.assertEqual(self.client.post(reverse("register"), second).status_code, 302)
+        self.assertEqual(self.post_registration(second).status_code, 302)
         other = Employee.objects.get(document_number="23456789")
         self.client.force_login(self.staff)
 
@@ -363,7 +364,7 @@ class RegistrationFlowTests(TestCase):
         # Stale forms or manually supplied CTS data must not create an account.
         data["cts-bank"] = "Banco de prueba"
         data["emp-essalud_vida"] = "true"
-        response = self.client.post(reverse("register"), data)
+        response = self.post_registration(data)
         self.assertRedirects(response, reverse("thanks"))
         person = Employee.objects.get()
         self.assertEqual(person.accounts.count(), 1)
@@ -396,7 +397,7 @@ class RegistrationFlowTests(TestCase):
         second["emp-given_names"] = "LUISA"
         second["emp-phone"] = "977665544"
         second["emp-email"] = "luisa@example.test"
-        self.assertEqual(self.client.post(reverse("register"), second).status_code, 302)
+        self.assertEqual(self.post_registration(second).status_code, 302)
         other = Employee.objects.get(document_number="23456789")
         self.client.post(
             reverse("rrhh_status", args=[other.pk]),
@@ -475,9 +476,9 @@ class RegistrationFlowTests(TestCase):
         data["salary-cci"] = ""
         for _ in range(10):
             self.assertEqual(
-                self.client.post(reverse("register"), data).status_code, 200
+                self.post_registration(data).status_code, 200
             )
-        self.assertEqual(self.client.post(reverse("register"), data).status_code, 429)
+        self.assertEqual(self.post_registration(data).status_code, 429)
 
     def test_status_and_note_roll_back_if_audit_fails(self):
         person = self.create_registration()
@@ -546,7 +547,7 @@ class RegistrationFlowTests(TestCase):
 
         data = self.payload()
         data.pop("supp-blood_group")
-        self.assertRedirects(self.client.post(reverse("register"), data), reverse("thanks"))
+        self.assertRedirects(self.post_registration(data), reverse("thanks"))
         person = Employee.objects.get()
         self.assertEqual(person.blood_group, "")
 
@@ -622,7 +623,7 @@ class RegistrationFlowTests(TestCase):
     def test_family_registration_edit_removal_and_audit(self):
         data = self.payload()
         data.update(self.family_payload())
-        response = self.client.post(reverse("register"), data)
+        response = self.post_registration(data)
         self.assertEqual(response.status_code, 302, response.context and response.context["family_members"].errors)
         person = Employee.objects.get()
         member = person.family_members.get()
@@ -645,21 +646,21 @@ class RegistrationFlowTests(TestCase):
     def test_family_required_future_date_and_other(self):
         data = self.payload()
         data["supp-register_family"] = "true"
-        response = self.client.post(reverse("register"), data)
+        response = self.post_registration(data)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Agregue al menos un familiar")
         self.assertFalse(Employee.objects.exists())
         data.update(self.family_payload())
         data["family-0-birth_date"] = "2999-01-01"
         data["family-0-relationship"] = "Otro"
-        response = self.client.post(reverse("register"), data)
+        response = self.post_registration(data)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "La fecha no puede ser futura")
         self.assertContains(response, "Indique el parentesco")
         self.assertFalse(Employee.objects.exists())
         data["family-0-birth_date"] = ""
         data["family-0-relationship_detail"] = "Hermano"
-        response = self.client.post(reverse("register"), data)
+        response = self.post_registration(data)
         self.assertEqual(response.status_code, 302)
         self.assertIsNone(FamilyMember.objects.get().age)
 
@@ -699,7 +700,7 @@ class RegistrationFlowTests(TestCase):
         data.update(self.family_payload())
         data["family-0-full_name"] = "Familia"
         data["supp-leisure_activities"] = "=Actividad"
-        self.assertEqual(self.client.post(reverse("register"), data).status_code, 302)
+        self.assertEqual(self.post_registration(data).status_code, 302)
         person = Employee.objects.get()
         self.client.force_login(self.staff)
         book = load_workbook(io.BytesIO(self.client.post(reverse("export_xlsx"), {"ids": person.pk}).content), read_only=True)
@@ -720,7 +721,7 @@ class RegistrationFlowTests(TestCase):
         data.update(self.family_payload())
         data["supp-fixed_expenses"] = "60"
         data["supp-variable_expenses"] = "25"
-        response = self.client.post(reverse("register"), data)
+        response = self.post_registration(data)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "deben sumar 100")
         self.assertContains(response, 'value="MARIA ROJAS"')

@@ -11,9 +11,10 @@ from .supplemental_forms import FamilyMemberForm, SupplementalForm
 from . import tests as fixtures
 from .validators import validate_phone, birth_date_limits
 from .supplemental import FIELDS, DEPENDENCIES
+from .test_attachment_helpers import RegistrationUploadsMixin
 
 
-class FieldValidationTests(TestCase):
+class FieldValidationTests(RegistrationUploadsMixin, TestCase):
     setUpTestData = classmethod(fixtures.RegistrationFlowTests.setUpTestData.__func__)
     payload = fixtures.RegistrationFlowTests.payload
     family_payload = fixtures.RegistrationFlowTests.family_payload
@@ -192,7 +193,7 @@ class FieldValidationTests(TestCase):
     def test_public_internal_fields_ignored_and_phone_duplicate_normalized(self):
         data = self.payload()
         data.update({"emp-phone": "+51 999-888-777", "emp-status": "aprobado", "emp-review_note": "Inyectado", "emp-cuspp": "Inyectado", "emp-pension_commission": "Flujo", "cts-bank": "Banco de prueba"})
-        self.assertEqual(self.client.post(reverse("register"), data).status_code, 302)
+        self.assertEqual(self.post_registration(data).status_code, 302)
         person = Employee.objects.get()
         self.assertEqual(person.phone, "999888777")
         self.assertEqual(person.status, "pendiente")
@@ -201,14 +202,14 @@ class FieldValidationTests(TestCase):
         self.assertEqual(person.pension_commission, "")
         self.assertEqual(person.accounts.count(), 1)
         data.update({"emp-document_number": "23456789", "emp-email": "otra@example.test", "emp-phone": "+51999888777"})
-        self.assertEqual(self.client.post(reverse("register"), data).status_code, 400)
+        self.assertEqual(self.post_registration(data).status_code, 400)
         self.assertEqual(Employee.objects.count(), 1)
 
     def test_invalid_post_is_atomic_and_preserves_values_in_public_and_hr(self):
         data = self.payload()
         data.update(self.family_payload())
         data.update({"emp-phone": "abc999888777", "family-0-full_name": "Ana123", "salary-cci": "0" * 19})
-        response = self.client.post(reverse("register"), data)
+        response = self.post_registration(data)
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'value="Ana123"')
         for model in (Employee, PaymentAccount, FamilyMember, ReviewEvent):

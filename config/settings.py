@@ -38,6 +38,7 @@ MIDDLEWARE = [
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "onboarding.middleware.ApplicantBodyLimitMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "onboarding.middleware.AdminSessionMiddleware",
@@ -108,6 +109,14 @@ if not DEBUG:
         }
     }
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+ATTACHMENTS_BUCKET = os.getenv("ATTACHMENTS_BUCKET", "formulario-mp-adjuntos")
+ATTACHMENTS_S3_ENDPOINT = os.getenv("ATTACHMENTS_S3_ENDPOINT", "")
+ATTACHMENTS_S3_REGION = os.getenv("ATTACHMENTS_S3_REGION", "us-east-1")
+ATTACHMENTS_ACCESS_KEY_ID = os.getenv("ATTACHMENTS_ACCESS_KEY_ID", "")
+ATTACHMENTS_SECRET_ACCESS_KEY = os.getenv("ATTACHMENTS_SECRET_ACCESS_KEY", "")
+ATTACHMENTS_CLAMD_HOST = os.getenv("ATTACHMENTS_CLAMD_HOST", "localhost")
+ATTACHMENTS_CLAMD_PORT = int(os.getenv("ATTACHMENTS_CLAMD_PORT", "3310"))
+DATA_UPLOAD_MAX_NUMBER_FILES = 25
 LOGIN_URL = "rrhh_login"
 SESSION_COOKIE_AGE = 12 * 60 * 60
 SESSION_COOKIE_HTTPONLY = True

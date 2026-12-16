@@ -5,11 +5,12 @@ from django.test import TestCase
 from django.urls import reverse
 from openpyxl import load_workbook
 
-from .models import Employee, FamilyMember, PaymentAccount, ReviewEvent
+from .models import ApplicantAttachment, Employee, FamilyMember, PaymentAccount, ReviewEvent
 from . import tests as fixtures
+from .test_attachment_helpers import RegistrationUploadsMixin
 
 
-class TemporaryRegistrationTests(TestCase):
+class TemporaryRegistrationTests(RegistrationUploadsMixin, TestCase):
     setUpTestData = classmethod(fixtures.RegistrationFlowTests.setUpTestData.__func__)
     personal_fields = {
         "document_type", "document_number", "paternal_surname", "maternal_surname",
@@ -28,11 +29,11 @@ class TemporaryRegistrationTests(TestCase):
 
     def create_temporary(self, **overrides):
         data = self.payload(**overrides)
-        response = self.client.post(reverse("register_temporary"), data)
+        response = self.post_registration(data, "register_temporary")
         self.assertRedirects(response, reverse("thanks"))
         return Employee.objects.get(document_number=data["emp-document_number"])
 
-    def test_only_four_sections_and_24_fields_in_public_and_hr_forms(self):
+    def test_four_data_sections_and_24_employee_and_payment_fields(self):
         person = self.create_temporary()
         self.client.force_login(self.staff)
         for url in (reverse("register_temporary"), reverse("rrhh_edit", args=[person.pk])):
@@ -104,7 +105,7 @@ class TemporaryRegistrationTests(TestCase):
 
     def test_incomplete_or_invalid_temporal_is_atomic(self):
         for field, value in (("emp-phone", "bad"), ("salary-cci", "0" * 19), ("emp-birth_date", "2020-01-01")):
-            response = self.client.post(reverse("register_temporary"), self.payload(**{field: value}))
+            response = self.post_registration(self.payload(**{field: value}), "register_temporary")
             self.assertContains(response, "No se envió el registro.")
             self.assertContains(response, 'value="ANA MARIA"')
             for model in (Employee, PaymentAccount, ReviewEvent):
@@ -120,7 +121,7 @@ class TemporaryRegistrationTests(TestCase):
         self.assertFalse(person.events.filter(action="edición").exists())
 
     def test_planilla_cannot_skip_its_sections_by_spoofing_type(self):
-        response = self.client.post(reverse("register"), self.payload(**{"emp-registration_type": "temporal"}))
+        response = self.post_registration(self.payload(**{"emp-registration_type": "temporal"}))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["employee_form"].instance.registration_type, "planilla")
         self.assertIn("disability", response.context["employee_form"].errors)
@@ -129,9 +130,10 @@ class TemporaryRegistrationTests(TestCase):
 
     def test_duplicates_are_shared_by_planilla_and_temporal(self):
         for existing_route, target_route in (("register", "register_temporary"), ("register_temporary", "register")):
+            ApplicantAttachment.objects.all().delete()
             Employee.objects.all().delete()
             data = fixtures.RegistrationFlowTests.payload(self)
-            self.assertEqual(self.client.post(reverse(existing_route), data).status_code, 302)
+            self.assertEqual(self.post_registration(data, existing_route).status_code, 302)
             for duplicated in ("emp-document_number", "emp-phone", "emp-email"):
                 attempt = fixtures.RegistrationFlowTests.payload(self)
                 attempt.update({"emp-document_number": "23456789", "emp-phone": "977665544", "emp-email": "other@example.test"})
@@ -140,7 +142,7 @@ class TemporaryRegistrationTests(TestCase):
                 self.assertEqual(Employee.objects.count(), 1)
 
     def test_exports_separate_types_and_preserve_all_states_and_text(self):
-        self.assertEqual(self.client.post(reverse("register"), fixtures.RegistrationFlowTests.payload(self)).status_code, 302)
+        self.assertEqual(self.post_registration(fixtures.RegistrationFlowTests.payload(self)).status_code, 302)
         planilla = Employee.objects.get()
         for index, status in enumerate(Employee.Status.values, start=1):
             person = self.create_temporary(**{

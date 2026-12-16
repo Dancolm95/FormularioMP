@@ -127,6 +127,7 @@ class RegistrationTypeMigrationTests(TransactionTestCase):
             Employee = current.get_model("onboarding", "Employee")
             self.assertEqual(list(Employee.objects.order_by("pk").values(*fields)), before)
             self.assertEqual(set(Employee.objects.values_list("registration_type", flat=True)), {"planilla"})
+            self.assertFalse(current.get_model("onboarding", "ApplicantAttachment").objects.exists())
             field = Employee._meta.get_field("registration_type")
             self.assertEqual(field.choices, [("planilla", "Planilla"), ("temporal", "Temporal")])
             self.assertTrue(Employee._meta.get_field("disability").null)

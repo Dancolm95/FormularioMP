@@ -25,6 +25,7 @@ urlpatterns = [
     path("rrhh/exportar/temporales/", views.export_xlsx,
          {"registration_type": Employee.RegistrationType.TEMPORAL}, name="export_temporary_xlsx"),
     path("rrhh/<uuid:pk>/", views.hr_detail, name="rrhh_detail"),
+    path("rrhh/<uuid:pk>/adjuntos/<uuid:attachment_id>/", views.hr_download_attachment, name="rrhh_download_attachment"),
     path("rrhh/<uuid:pk>/editar/", views.hr_edit, name="rrhh_edit"),
     path("rrhh/<uuid:pk>/estado/", views.hr_status, name="rrhh_status"),
 ]

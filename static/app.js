@@ -60,6 +60,31 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
   if (registrationForm) {
+    const identityType = registrationForm.elements.namedItem("emp-document_type");
+    const identitySection = document.getElementById("applicant-attachments");
+    if (identitySection && identityType) {
+      const frontHelp = identitySection.querySelector("[data-identity-help]");
+      const reverseWrapper = identitySection.querySelector("[data-identity-reverse]");
+      const reverseInput = reverseWrapper.querySelector("input");
+      const hints = new Map([
+        ["DNI", "Adjunte el frente del DNI."],
+        ["Carnet de Extranjería", "Adjunte el frente del carné."],
+        ["Pasaporte", "Adjunte la página de datos del pasaporte."],
+        ["Permiso Temporal de Permanencia", "Adjunte la copia completa del permiso."],
+      ]);
+      function updateIdentityFields() {
+        const twoSides = ["DNI", "Carnet de Extranjería"].includes(identityType.value);
+        frontHelp.textContent = hints.get(identityType.value) || (identityType.value
+          ? "Adjunte una copia del documento declarado."
+          : "Seleccione su tipo de documento en Datos personales o Identidad.");
+        reverseWrapper.hidden = !twoSides;
+        reverseInput.disabled = !twoSides;
+        reverseInput.required = twoSides;
+        if (!twoSides) reverseInput.value = "";
+      }
+      identityType.addEventListener("change", updateIdentityFields);
+      updateIdentityFields();
+    }
     if (errorSummary && !errorSummary.hidden) errorSummary.focus();
     errorSummary?.addEventListener("click", event => {
       const link = event.target.closest('a[href^="#"]');

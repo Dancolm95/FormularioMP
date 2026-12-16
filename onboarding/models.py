@@ -200,6 +200,35 @@ class Employee(models.Model):
         return f"{self.full_name} ({self.document_number})"
 
 
+class ApplicantAttachment(models.Model):
+    class Category(models.TextChoices):
+        IDENTITY = "identity", "Documento de identidad"
+        IDENTITY_REVERSE = "identity_reverse", "Reverso del documento de identidad"
+        CV = "cv", "Currículum vitae (CV)"
+        CUL = "cul", "Certificado Único Laboral (CUL)"
+        SPOUSE = "spouse", "DNI del cónyuge"
+        CHILDREN = "children", "DNI de hijo/a"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name="attachments")
+    category = models.CharField(max_length=16, choices=Category.choices)
+    object_key = models.CharField(max_length=120, unique=True)
+    original_name = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=32)
+    size = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["employee", "category"],
+                condition=~models.Q(category="children"),
+                name="onboarding_one_attachment_per_category",
+            )
+        ]
+
+
 class PaymentAccount(models.Model):
     class Kind(models.TextChoices):
         SALARY = "SALARIO", "Sueldo"

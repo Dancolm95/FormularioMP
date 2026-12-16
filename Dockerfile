@@ -8,4 +8,4 @@ RUN DJANGO_SECRET_KEY=build-only-not-production POSTGRES_PASSWORD=build-only-not
 RUN useradd --create-home app && mkdir -p /app/staticfiles && chown -R app:app /app
 USER app
 EXPOSE 8000
-CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--access-logfile", "-"]
+CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--timeout", "120", "--access-logfile", "-"]

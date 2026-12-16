@@ -17,11 +17,18 @@ Requiere Docker Compose. El archivo de referencia con datos históricos **no** f
 
 ```sh
 cp .env.example .env
+openssl rand -hex 12  # ATTACHMENTS_ACCESS_KEY_ID
+openssl rand -hex 32  # ATTACHMENTS_SECRET_ACCESS_KEY
+```
+
+Asigne los dos valores generados en `.env`. Si ya tiene un `.env`, añada las variables nuevas de `.env.example` y conserve sus valores existentes.
+
+```sh
 docker compose build
 docker compose up -d db
-docker compose run --rm web python manage.py migrate --noinput
-docker compose run --rm web python manage.py seed_catalogs
-docker compose run --rm -it web python manage.py create_hr_user rrhh
+docker compose run --rm --no-deps web python manage.py migrate --noinput
+docker compose run --rm --no-deps web python manage.py seed_catalogs
+docker compose run --rm --no-deps -it web python manage.py create_hr_user rrhh
 docker compose up -d web
 ```
 
@@ -57,11 +64,18 @@ teléfono o correo ya pertenece a otro registro, se cancela la carga completa.
 ### Ejecutar las pruebas
 
 ```sh
-docker compose run --rm web python manage.py test onboarding
-docker compose run --rm web python manage.py check
+docker compose up -d --wait db
+docker compose run --rm --no-deps web python manage.py test onboarding
+docker compose run --rm --no-deps web python manage.py check
 ```
 
-Las pruebas usan una base PostgreSQL temporal creada por Django. Se usan mocks para el reloj en los casos de vencimiento de sesión. El Excel exportado se abre y comprueba durante las pruebas. La base local de desarrollo no recibe registros históricos.
+Las pruebas usan una base PostgreSQL temporal creada por Django. Se usan mocks para el reloj en los casos de vencimiento de sesión y para S3 y el escáner en las pruebas de las rutas públicas. El Excel exportado se abre y comprueba durante las pruebas. La base local de desarrollo no recibe registros históricos.
+
+## Documentos adjuntos
+
+Planilla y Temporal solicitan documento de identidad y CV. El CUL es obligatorio en Planilla y opcional en Temporal. Planilla admite además el DNI del cónyuge y un archivo por hijo, hasta diez. Cada archivo puede pesar hasta 5 MiB y cada solicitud admite hasta 50 MiB de adjuntos. Identidad admite PDF, JPEG y PNG. CV y CUL se presentan en PDF.
+
+Django valida el formato real y consulta a ClamAV antes de guardar cada objeto en SeaweedFS. RR. HH. descarga los adjuntos desde la ficha. Durante el primer arranque, espere a que el escáner tenga sus firmas cargadas. El formulario permite reintentar cuando el escáner o el almacenamiento no están disponibles. [Configuración y recuperación de adjuntos](docs/production-handoff.md#almacenamiento-de-adjuntos).
 
 ## Entrega al equipo de despliegue
 

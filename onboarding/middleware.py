@@ -1,7 +1,8 @@
 import time
 
 from django.contrib.auth import logout
-from django.shortcuts import redirect
+from django.http import HttpResponse
+from django.shortcuts import redirect, render
 
 
 class AdminSessionMiddleware:
@@ -21,3 +22,25 @@ class AdminSessionMiddleware:
             request.session["hr_login_at"] = login_at
             request.session["hr_last_seen"] = now
         return self.get_response(request)
+
+
+class ApplicantBodyLimitMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        if request.method != "POST" or request.resolver_match.url_name not in ("register", "register_temporary"):
+            return None
+        content_length = request.META.get("CONTENT_LENGTH") or "0"
+        try:
+            size = int(content_length)
+        except (ValueError, TypeError):
+            return HttpResponse("La solicitud no es válida.", status=400)
+        if size < 0:
+            return HttpResponse("La solicitud no es válida.", status=400)
+        if size > 52 * 1024 * 1024:
+            return render(request, "onboarding/attachment_limit.html", status=413)
+        return None

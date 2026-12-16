@@ -1,0 +1,9 @@
+{% extends "onboarding/base.html" %}
+{% block title %}Adjuntos demasiado grandes{% endblock %}
+{% block content %}
+    <div class="page-intro">
+        <h1>Los adjuntos superan el tamaño permitido</h1>
+        <p>Elija archivos de hasta 5 MiB cada uno y 50 MiB en total.</p>
+        <a class="button secondary" href="{{ request.path }}">Volver al formulario</a>
+    </div>
+{% endblock %}

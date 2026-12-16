@@ -69,6 +69,52 @@ La comparación de totales y huellas SHA-256 antes y después confirmó igualdad
 
 Al terminar se retiraron los contenedores, la red y el volumen del proyecto aislado de pruebas. La aplicación local principal quedó iniciada con la versión corregida. La captura de la revisión con datos ficticios se conserva fuera del repositorio.
 
+## Almacenamiento de adjuntos
+
+- Aplique `0007_applicant_attachments` antes de iniciar la nueva versión. Los registros históricos pueden revisarse con cero adjuntos. Las fichas con adjuntos quedan protegidas contra borrados en cascada para evitar dejar archivos sin referencia.
+- Con Docker Compose, configure `ATTACHMENTS_BUCKET` y las claves indicadas en `.env.example`. SeaweedFS crea el bucket y guarda sus datos en `attachment-data`. Django usa `http://storage:8333` y el escáner `scanner:3310`. Espere a que ClamAV cargue sus firmas. Configure en el proxy HTTPS un límite de cuerpo de 52 MiB para los formularios públicos.
+- Para usar Amazon S3 con la imagen web en un despliegue propio, deje `ATTACHMENTS_S3_ENDPOINT` vacío y configure bucket y región. Use un rol IAM o credenciales limitadas a `s3:ListBucket` en el bucket y `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` en `applicant-attachments/*`. Active el bloqueo de acceso público. Si cambia de proveedor, copie los objetos conservando las claves antes de cambiar la configuración. Use `ATTACHMENTS_CLAMD_HOST` y `ATTACHMENTS_CLAMD_PORT` para apuntar a un escáner en una red de confianza.
+- `python manage.py cleanup_attachment_uploads` informa de cargas huérfanas de más de 24 horas. Use `--apply` para retirarlas después de comprobar que el bucket y la base corresponden al mismo entorno. Vigile los errores de carga, escaneo y descarga de Django.
+
+### Respaldo y restauración coordinados
+
+Haga ambos respaldos durante la misma pausa de escritura. `backup` debe apuntar a un directorio nuevo y protegido fuera del repositorio. Reinicie la aplicación después de confirmar ambos archivos.
+
+```sh
+(
+  set -euC
+  umask 077
+  backup=/ruta/protegida/adjuntos-validacion
+  docker compose stop web
+  ./scripts/backup_db.sh "$backup/postgres.dump"
+  docker compose stop storage
+  docker compose run --rm --no-deps -T --entrypoint tar storage -czf - -C /data . > "$backup/seaweedfs.tar.gz.partial"
+  tar -tzf "$backup/seaweedfs.tar.gz.partial" >/dev/null
+  test ! -e "$backup/seaweedfs.tar.gz"
+  mv "$backup/seaweedfs.tar.gz.partial" "$backup/seaweedfs.tar.gz"
+  docker compose up -d web
+)
+```
+
+Restaure en un proyecto Compose nuevo con un volumen de objetos vacío. Use `backup` con el directorio del par de respaldos.
+
+```sh
+(
+  set -eu
+  backup=/ruta/protegida/adjuntos-validacion
+  tar -tzf "$backup/seaweedfs.tar.gz" >/dev/null
+  docker compose -p formulario-adjuntos-restore up -d --wait db
+  COMPOSE_PROJECT_NAME=formulario-adjuntos-restore ./scripts/restore_db.sh "$backup/postgres.dump" restore_adjuntos
+  docker compose -p formulario-adjuntos-restore run --rm --no-deps -T --entrypoint sh storage \
+    -ec 'test -z "$(ls -A /data)"; tar -xzf - -C /data' < "$backup/seaweedfs.tar.gz"
+  docker compose -p formulario-adjuntos-restore up -d storage
+)
+```
+
+Apunte la aplicación de prueba a `restore_adjuntos` y al almacenamiento recuperado. Compare el total de referencias y descargue una muestra de ambos formularios desde RR. HH. Con S3 administrado, capture los objetos durante la pausa de escritura y recupérelos en un bucket aislado. Antes de habilitar datos reales, acuerde retención, frecuencia y destino con el responsable de respaldos. Si SeaweedFS corre en un solo servidor, conserve una copia recuperable fuera de ese equipo.
+
+La validación aislada en Docker Compose pasó 73 pruebas de Django sobre PostgreSQL 16. SeaweedFS rechazó el acceso anónimo y ClamAV detectó el archivo estándar de prueba EICAR. Las diez descargas ficticias de Planilla y Temporal coincidieron con los originales después de recrear SeaweedFS y después de restaurar ambos respaldos en un proyecto nuevo.
+
 ## Entrega de Planilla y Temporal
 
 Esta ampliación añade `/registro/temporal/` con 24 campos y conserva `/registro/` para Planilla. RR. HH. comparte el panel y distingue las etiquetas **Planilla** y **Temporal**. El tipo se fija por la ruta, permanece al editar y no sustituye `form_version`. Los duplicados siguen siendo globales. Las secciones de Planilla mantienen sus reglas; Temporal solo exige sus cuatro secciones y cuenta de sueldo.

@@ -6,7 +6,7 @@
         <h1>Datos del colaborador</h1>
         <p>Complete la información solicitada. Los campos con * son obligatorios. RR. HH. revisará el envío antes de aprobarlo.</p>
     </div>
-    <form method="post" class="main-form" novalidate>
+    <form method="post" enctype="multipart/form-data" class="main-form" novalidate>
         {% csrf_token %}
         {% include "onboarding/_errors.html" %}
         {% if employee_form.non_field_errors %}
@@ -16,6 +16,30 @@
             <div class="notice error">{{ salary_form.non_field_errors }}</div>
         {% endif %}
         {% include "onboarding/_form_body.html" %}
+        <section class="form-section" id="applicant-attachments" aria-labelledby="attachments-heading">
+            <div class="section-heading">
+                <h2 id="attachments-heading">Documentos adjuntos</h2>
+                <p>Documento de identidad{% if attachment_form.spouse %} y DNI de familiares{% endif %} en PDF, JPG o PNG. CV y CUL en PDF. Hasta 5 MiB por archivo y 50 MiB en total.</p>
+            </div>
+            {% if files_need_reselection %}
+                <p class="notice warning">Vuelva a seleccionar los archivos antes de reenviar el formulario.</p>
+            {% endif %}
+            <div class="field-grid">
+                <div data-identity-front>
+                    {% include "onboarding/_field.html" with field=attachment_form.identity %}
+                    <small id="identity-help" data-identity-help>Para DNI o carné, adjunte el frente. Para pasaporte, la página de datos. Para permiso temporal, el documento completo.</small>
+                </div>
+                <div data-identity-reverse>
+                    {% include "onboarding/_field.html" with field=attachment_form.identity_reverse %}
+                    <small id="identity-reverse-help">Obligatorio para DNI y Carnet de Extranjería.</small>
+                </div>
+                {% for field in attachment_form %}
+                    {% if field.name != "identity" and field.name != "identity_reverse" %}
+                        {% include "onboarding/_field.html" %}
+                    {% endif %}
+                {% endfor %}
+            </div>
+        </section>
         <div class="form-actions">
             <p>Revise sus datos antes de enviar. Las correcciones posteriores se gestionan con RR. HH.</p>
             <button class="button primary" type="submit">Enviar registro</button>
