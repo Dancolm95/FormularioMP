@@ -27,10 +27,10 @@ class ValidatedAttachment:
     content_type: str
 
 
-def read_content_type(upload, *, allow_images):
+def read_content_type(upload, *, allow_images, allow_pdf=True):
     try:
         upload.seek(0)
-        if upload.read(5) == b"%PDF-":
+        if allow_pdf and upload.read(5) == b"%PDF-":
             upload.seek(0)
             pdf = PdfReader(upload, strict=True)
             if not pdf.is_encrypted and len(pdf.pages):
@@ -51,6 +51,8 @@ def read_content_type(upload, *, allow_images):
         pass
     finally:
         upload.seek(0)
+    if not allow_pdf:
+        raise forms.ValidationError("Seleccione una foto válida en formato JPG o PNG.")
     accepted = "PDF, JPEG o PNG" if allow_images else "PDF"
     raise forms.ValidationError(f"Seleccione un archivo {accepted} válido y legible.")
 
@@ -76,7 +78,12 @@ class ApplicantAttachmentsForm(forms.Form):
     identity_reverse = forms.FileField(label="Reverso del documento de identidad", max_length=255,
                                        widget=forms.FileInput(attrs={"accept": IDENTITY_ACCEPT, "aria-describedby": "identity-reverse-help"}))
     cv = forms.FileField(label=Category.CV.label, max_length=255, widget=forms.FileInput(attrs={"accept": ".pdf"}))
-    cul = forms.FileField(label=Category.CUL.label, max_length=255, widget=forms.FileInput(attrs={"accept": ".pdf"}))
+    cul = forms.FileField(label=f"{Category.CUL.label} (opcional)", required=False, max_length=255,
+                          widget=forms.FileInput(attrs={"accept": ".pdf"}))
+    photo = forms.FileField(label=Category.PHOTO.label, max_length=255,
+                            help_text="JPG o PNG, hasta 5 MiB.",
+                            widget=forms.FileInput(attrs={"accept": ".jpg,.jpeg,.png"}),
+                            error_messages={"required": "Adjunte la foto del colaborador."})
     spouse = forms.FileField(label=Category.SPOUSE.label, required=False, max_length=255,
                              widget=forms.FileInput(attrs={"accept": IDENTITY_ACCEPT}))
     children = ChildrenDocumentsField(label="DNI de hijos", required=False, max_length=255,
@@ -87,7 +94,8 @@ class ApplicantAttachmentsForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.needs_reverse = document_type in TWO_SIDED_DOCUMENTS
         self.fields[Category.IDENTITY_REVERSE].required = self.needs_reverse
-        self.fields[Category.CUL].required = not is_temporary
+        if self.needs_reverse:
+            self.fields[Category.IDENTITY].label = "Frente del documento de identidad"
         if is_temporary:
             del self.fields[Category.SPOUSE]
             del self.fields[Category.CHILDREN]
@@ -113,7 +121,9 @@ class ApplicantAttachmentsForm(forms.Form):
                 try:
                     if file.size > MAX_FILE_SIZE:
                         raise forms.ValidationError("Cada archivo debe pesar como máximo 5 MiB.")
-                    content_type = read_content_type(file, allow_images=name not in (Category.CV, Category.CUL))
+                    content_type = read_content_type(
+                        file, allow_images=name not in (Category.CV, Category.CUL), allow_pdf=name != Category.PHOTO,
+                    )
                 except forms.ValidationError as error:
                     self.add_error(name, error)
                 else:

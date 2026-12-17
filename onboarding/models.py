@@ -206,6 +206,7 @@ class ApplicantAttachment(models.Model):
         IDENTITY_REVERSE = "identity_reverse", "Reverso del documento de identidad"
         CV = "cv", "Currículum vitae (CV)"
         CUL = "cul", "Certificado Único Laboral (CUL)"
+        PHOTO = "photo", "Foto del colaborador"
         SPOUSE = "spouse", "DNI del cónyuge"
         CHILDREN = "children", "DNI de hijo/a"
 

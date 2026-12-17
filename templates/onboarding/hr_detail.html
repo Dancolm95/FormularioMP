@@ -44,7 +44,16 @@
             </section>
             <section class="panel">
                 <h2>Documentos adjuntos</h2>
-                {% for attachment in employee.attachments.all %}
+                {% if photo %}
+                    <div class="item-row">
+                        <img class="employee-photo" src="{% url 'rrhh_preview_photo' employee.pk photo.pk %}"
+                             alt="Foto del colaborador" width="120" height="120">
+                        <a href="{% url 'rrhh_download_attachment' employee.pk photo.pk %}">Descargar foto</a>
+                    </div>
+                {% else %}
+                    <p>Sin foto registrada</p>
+                {% endif %}
+                {% for attachment in documents %}
                     <div class="item-row">
                         <strong>{{ attachment.get_category_display }}</strong>
                         <a href="{% url 'rrhh_download_attachment' employee.pk attachment.pk %}">Descargar {{ attachment.original_name }}</a>

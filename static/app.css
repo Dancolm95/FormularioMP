@@ -302,7 +302,10 @@ main.shell {
 
 .field-error input,
 .field-error select,
-.field-error textarea {
+.field-error textarea,
+.field input[aria-invalid="true"],
+.field select[aria-invalid="true"],
+.field textarea[aria-invalid="true"] {
   border-color: #bf4552
 }
 
@@ -696,6 +699,13 @@ tr:last-child td {
   gap: 6px;
   padding: 14px 0;
   border-bottom: 1px solid #edf0f4
+}
+
+.employee-photo {
+  width: 120px;
+  height: 120px;
+  object-fit: contain;
+  border-radius: 8px;
 }
 
 .item-row:last-child {

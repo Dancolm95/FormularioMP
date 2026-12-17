@@ -9,6 +9,12 @@ from .validators import (InputRulesMixin, birth_date_limits, configure_phone,
 
 YES_NO = (("", "Seleccione"), ("true", "Sí"), ("false", "No"))
 
+EMPLOYEE_DUPLICATE_MESSAGES = {
+    "document_number": "Este número de documento ya está registrado.",
+    "phone": "Este teléfono personal ya está registrado.",
+    "email": "Este correo personal ya está registrado.",
+}
+
 TEMPORARY_EMPLOYEE_FIELDS = (
     "document_type", "document_number", "paternal_surname", "maternal_surname",
     "given_names", "sex", "nationality", "birth_date", "marital_status", "phone", "email",
@@ -285,6 +291,8 @@ class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        if self.public:
+            self.check_existing_registration(data)
         if self.is_temporary:
             return data
         year, birth = data.get("graduation_year"), data.get("birth_date")
@@ -325,6 +333,16 @@ class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
             data["pension_commission"] = ""
             data["cuspp"] = ""
         return data
+
+    def check_existing_registration(self, data):
+        lookups = {"phone": {"phone": data.get("phone")}, "email": {"email__iexact": data.get("email")}}
+        if data.get("document_type"):
+            lookups["document_number"] = {
+                "document_type": data["document_type"], "document_number": data.get("document_number"),
+            }
+        for field, lookup in lookups.items():
+            if data.get(field) and Employee.objects.filter(**lookup).exists():
+                self.add_error(field, forms.ValidationError(EMPLOYEE_DUPLICATE_MESSAGES[field], code="duplicate"))
 
 
 class PaymentForm(InputRulesMixin, forms.ModelForm):

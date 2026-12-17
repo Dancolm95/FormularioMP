@@ -6,7 +6,7 @@
         <h1>Datos del colaborador</h1>
         <p>Complete la información solicitada. Los campos con * son obligatorios. RR. HH. revisará el envío antes de aprobarlo.</p>
     </div>
-    <form method="post" enctype="multipart/form-data" class="main-form" novalidate>
+    <form method="post" enctype="multipart/form-data" class="main-form" data-async-registration novalidate>
         {% csrf_token %}
         {% include "onboarding/_errors.html" %}
         {% if employee_form.non_field_errors %}

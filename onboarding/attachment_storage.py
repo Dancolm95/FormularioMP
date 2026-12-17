@@ -16,8 +16,16 @@ ATTACHMENTS_PREFIX = "applicant-attachments/"
 S3_ERRORS = (BotoCoreError, ClientError)
 
 
+def s3_error_code(error):
+    if isinstance(error, ClientError):
+        return error.response.get("Error", {}).get("Code")
+    return None
+
+
 class AttachmentServiceUnavailable(Exception):
-    pass
+    def __init__(self, message, *, service):
+        super().__init__(message)
+        self.service = service
 
 
 class MalwareDetected(Exception):
@@ -38,14 +46,14 @@ def scan_attachment(attachment):
             with connection.makefile("rb") as response:
                 result = response.readline(4096).rstrip(b"\r\n")
     except OSError as error:
-        raise AttachmentServiceUnavailable("ClamAV no respondió") from error
+        raise AttachmentServiceUnavailable("ClamAV no respondió", service="clamav") from error
     finally:
         attachment.file.seek(0)
     if result == b"stream: OK":
         return
     if result.startswith(b"stream: ") and result.endswith(b" FOUND"):
         raise MalwareDetected(attachment.category)
-    raise AttachmentServiceUnavailable("ClamAV no pudo completar el análisis")
+    raise AttachmentServiceUnavailable("ClamAV no pudo completar el análisis", service="clamav")
 
 
 class AttachmentStore:
@@ -55,7 +63,7 @@ class AttachmentStore:
         access_key = settings.ATTACHMENTS_ACCESS_KEY_ID
         secret_key = settings.ATTACHMENTS_SECRET_ACCESS_KEY
         if not self.bucket or bool(access_key) != bool(secret_key) or (endpoint and not access_key):
-            raise AttachmentServiceUnavailable("La configuración de S3 está incompleta")
+            raise AttachmentServiceUnavailable("La configuración de S3 está incompleta", service="s3")
         self.client = boto3.client(
             "s3",
             endpoint_url=endpoint or None,
@@ -90,7 +98,7 @@ class AttachmentStore:
         except S3_ERRORS as error:
             # A timed-out PUT can have been accepted by the server.
             self.discard(pending)
-            raise AttachmentServiceUnavailable("No se completó la carga en S3") from error
+            raise AttachmentServiceUnavailable("No se completó la carga en S3", service="s3") from error
         return pending
 
     def discard(self, attachments):

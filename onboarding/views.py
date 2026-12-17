@@ -4,35 +4,42 @@ import os
 import time
 from datetime import timedelta
 from pathlib import PurePath
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.core.paginator import Paginator
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
 from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import user_passes_test
 from django.contrib.auth.forms import AuthenticationForm
+from django.core.exceptions import ValidationError
 from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import Q
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_safe
 
 from .attachment_forms import ApplicantAttachmentsForm
 from .attachment_storage import (
-    AttachmentServiceUnavailable, AttachmentStore, MalwareDetected, S3_ERRORS, scan_attachment,
+    AttachmentServiceUnavailable, AttachmentStore, MalwareDetected, S3_ERRORS, s3_error_code, scan_attachment,
 )
 from .exporting import build_export
-from .forms import EmployeeForm, PaymentForm
+from .forms import EMPLOYEE_DUPLICATE_MESSAGES, EmployeeForm, PaymentForm
 from .models import ApplicantAttachment, Employee, Location, PaymentAccount, RateLimitAttempt, ReviewEvent
 from .supplemental_forms import SupplementalForm, FamilyMemberFormSet
 from .supplemental import review_sections
-from .validators import validate_phone
 
 logger = logging.getLogger(__name__)
+
+EMPLOYEE_DUPLICATE_CONSTRAINTS = {
+    "unique_employee_document": "document_number",
+    "unique_employee_phone": "phone",
+    "unique_employee_email_ci": "email",
+}
 
 EMPLOYEE_GROUPS = [
     (
@@ -128,7 +135,7 @@ def registration_errors(forms, formsets):
             continue
         for name, messages in form.errors.items():
             field = form[name] if name in form.fields else None
-            target = field.id_for_label if field and not field.is_hidden else ""
+            target = (field.id_for_label or field.auto_id) if field and not field.is_hidden else ""
             label = f"{title}: {field.label}" if field else title
             errors.extend((target, label, str(message)) for message in messages)
     return errors
@@ -157,37 +164,55 @@ def limited(request, scope, limit, include_ip=True):
     )
 
 
+def registration_service_failure(registration_type, error):
+    reference = uuid4().hex
+    cause = error.__cause__ or error
+    if isinstance(error, DatabaseError):
+        service = "postgresql"
+        detail = "No se completó la operación con PostgreSQL"
+        code = getattr(cause, "sqlstate", None)
+        message = "No pudimos guardar el registro en este momento. Intente nuevamente en unos minutos."
+    else:
+        service = error.service if isinstance(error, AttachmentServiceUnavailable) else "s3"
+        detail = str(error) if isinstance(error, AttachmentServiceUnavailable) else "No se pudo iniciar el cliente S3"
+        code = s3_error_code(cause)
+        message = "No pudimos guardar los documentos en este momento. Intente nuevamente en unos minutos."
+        if service == "clamav":
+            message = "No pudimos verificar los archivos en este momento. Intente nuevamente en unos minutos."
+    logger.warning("Error al guardar el registro. referencia=%s tipo=%s servicio=%s detalle=%s error=%s codigo=%s",
+                   reference, registration_type, service, detail, type(cause).__name__, code or "-")
+    return {"message": message, "reference": reference}
+
+
+@never_cache
 def register(request, registration_type=Employee.RegistrationType.PLANILLA):
+    wants_json = request.method == "POST" and request.headers.get("Accept") == "application/json"
+    try:
+        return registration_form(request, registration_type, wants_json)
+    except DatabaseError as error:
+        if request.method != "POST":
+            raise
+        failure = registration_service_failure(registration_type, error)
+        if wants_json:
+            return JsonResponse(failure, status=503)
+        return render(request, "onboarding/unavailable.html", {"failure": failure}, status=503)
+
+
+def registration_form(request, registration_type, wants_json):
     employee = Employee(form_version=2, registration_type=registration_type)
-    doc_type = ""
     status = 200
+    failure = None
     if request.method == "POST" and limited(request, "register", 10):
+        if wants_json:
+            return JsonResponse({"message": "Se alcanzó el límite de intentos. Espere unos minutos antes de volver a enviar."}, status=429)
         return render(request, "onboarding/limited.html", status=429)
-    if request.method == "POST":
-        doc_type = request.POST.get("emp-document_type", "")
-        doc_number = "".join(
-            request.POST.get("emp-document_number", "").upper().split()
-        )
-        try:
-            phone = validate_phone(request.POST.get("emp-phone", ""))
-        except ValidationError:
-            phone = ""
-        email = request.POST.get("emp-email", "").strip()
-        duplicate = Q(pk__isnull=True)
-        if doc_type and doc_number:
-            duplicate |= Q(document_type=doc_type, document_number=doc_number)
-        if phone:
-            duplicate |= Q(phone=phone)
-        if email:
-            duplicate |= Q(email__iexact=email)
-        if Employee.objects.filter(duplicate).exists():
-            return render(request, "onboarding/unavailable.html", status=400)
     submitted = request.POST if request.method == "POST" else None
     employee_form = EmployeeForm(submitted, instance=employee, prefix="emp", public=True)
     salary_form = PaymentForm(submitted, prefix="salary")
     attachment_form = ApplicantAttachmentsForm(
         submitted, request.FILES if submitted is not None else None,
-        prefix="attachments", document_type=doc_type, is_temporary=employee.is_temporary,
+        prefix="attachments", document_type=submitted.get("emp-document_type", "") if submitted is not None else "",
+        is_temporary=employee.is_temporary,
     )
     supplemental_form = None if employee.is_temporary else SupplementalForm(submitted, instance=employee, prefix="supp")
     family_members = None if employee.is_temporary else FamilyMemberFormSet(submitted, instance=employee, prefix="family")
@@ -208,16 +233,41 @@ def register(request, registration_type=Employee.RegistrationType.PLANILLA):
         if valid:
             try:
                 save_registration(employee_form, salary_form, supplemental_form, family_members, attachment_form.attachments)
-            except IntegrityError:
-                return render(request, "onboarding/unavailable.html", status=400)
             except MalwareDetected as error:
                 attachment_form.add_error(error.category, "El archivo no superó el análisis de seguridad. Seleccione otra copia.")
-            except (AttachmentServiceUnavailable, DatabaseError, *S3_ERRORS) as error:
-                logger.warning("El servicio de adjuntos no completó un registro (%s)", type(error).__name__)
-                attachment_form.add_error(None, "No se pudieron guardar los adjuntos. Vuelva a seleccionarlos e intente nuevamente en unos minutos.")
-                status = 503
+            except DatabaseError as error:
+                cause = error.__cause__ or error
+                constraint = getattr(getattr(cause, "diag", None), "constraint_name", None)
+                field = EMPLOYEE_DUPLICATE_CONSTRAINTS.get(constraint)
+                if isinstance(error, IntegrityError) and field:
+                    employee_form.add_error(field, ValidationError(EMPLOYEE_DUPLICATE_MESSAGES[field], code="duplicate"))
+                else:
+                    failure = registration_service_failure(registration_type, error)
+            except (AttachmentServiceUnavailable, *S3_ERRORS) as error:
+                failure = registration_service_failure(registration_type, error)
             else:
+                if wants_json:
+                    return JsonResponse({"redirect_url": reverse("thanks")})
                 return redirect("thanks")
+        duplicate_fields = [field for field in EMPLOYEE_DUPLICATE_MESSAGES if employee_form.has_error(field, "duplicate")]
+        if duplicate_fields:
+            logger.warning("Registro rechazado. tipo=%s motivo=datos_duplicados campos=%s",
+                           registration_type, ",".join(duplicate_fields))
+            status = 400
+        elif failure:
+            status = 503
+        elif wants_json:
+            status = 422
+    errors = registration_errors(
+        [("Colaborador", employee_form), ("Cuenta de sueldo", salary_form), ("Adjuntos", attachment_form),
+         ("Información adicional", supplemental_form)],
+        [("Familiar", family_members)],
+    ) if submitted is not None else []
+    if wants_json:
+        return JsonResponse({
+            "errors": [{"target": target, "label": label, "message": message} for target, label, message in errors],
+            **(failure or {}),
+        }, status=status)
     return render(
         request,
         "onboarding/register.html",
@@ -225,16 +275,13 @@ def register(request, registration_type=Employee.RegistrationType.PLANILLA):
             "employee_form": employee_form,
             "salary_form": salary_form,
             "attachment_form": attachment_form,
+            "failure": failure,
             "files_need_reselection": bool(request.FILES) if submitted is not None else False,
             "supplemental_form": supplemental_form,
             "supplemental_groups": supplemental_form.groups() if supplemental_form is not None else [],
             "family_members": family_members,
             "employee_groups": grouped_fields(employee_form, salary_form),
-            "registration_errors": registration_errors(
-                [("Colaborador", employee_form), ("Cuenta de sueldo", salary_form), ("Adjuntos", attachment_form),
-                 ("Información adicional", supplemental_form)],
-                [("Familiar", family_members)],
-            ) if request.method == "POST" else [],
+            "registration_errors": errors,
         }, status=status,
     )
 
@@ -381,8 +428,12 @@ def hr_detail(request, pk):
         (title, [(EmployeeForm.base_fields[name].label, getattr(employee, name)) for name in fields])
         for title, fields in TEMPORARY_GROUPS
     ] if employee.is_temporary else []
+    attachments = list(employee.attachments.all())
+    photo = next((item for item in attachments if item.category == ApplicantAttachment.Category.PHOTO), None)
     return render(request, "onboarding/hr_detail.html", {
         "employee": employee,
+        "photo": photo,
+        "documents": [item for item in attachments if item.category != ApplicantAttachment.Category.PHOTO],
         "temporary_sections": temporary_sections,
         "supplemental_sections": [] if employee.is_temporary else review_sections(employee),
     })
@@ -392,10 +443,24 @@ def hr_detail(request, pk):
 @require_safe
 def hr_download_attachment(request, pk, attachment_id):
     attachment = get_object_or_404(ApplicantAttachment, pk=attachment_id, employee_id=pk)
+    return attachment_response(attachment, as_attachment=True)
+
+
+@staff_required
+@require_safe
+def hr_preview_photo(request, pk, attachment_id):
+    attachment = get_object_or_404(
+        ApplicantAttachment, pk=attachment_id, employee_id=pk, category=ApplicantAttachment.Category.PHOTO,
+        content_type__in=("image/jpeg", "image/png"),
+    )
+    return attachment_response(attachment, as_attachment=False)
+
+
+def attachment_response(attachment, *, as_attachment):
     try:
         stored = AttachmentStore().download(attachment)
     except (AttachmentServiceUnavailable, *S3_ERRORS) as error:
-        if getattr(error, "response", {}).get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+        if s3_error_code(error) in ("NoSuchKey", "404"):
             logger.warning("Falta un archivo de la ficha (%s)", attachment.pk)
             raise Http404("El archivo no está disponible.") from error
         logger.warning("No se pudo recuperar un adjunto (%s)", attachment.pk)
@@ -406,7 +471,7 @@ def hr_download_attachment(request, pk, attachment_id):
         return HttpResponse("El archivo no está disponible en este momento.", status=503)
     extension = {"application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png"}[attachment.content_type]
     stem = "".join(char for char in PurePath(attachment.original_name).stem if char.isprintable()).strip(". ")
-    response = FileResponse(stored["Body"], as_attachment=True, filename=f"{stem or attachment.category}{extension}",
+    response = FileResponse(stored["Body"], as_attachment=as_attachment, filename=f"{stem or attachment.category}{extension}",
                             content_type=attachment.content_type)
     response["Content-Length"] = attachment.size
     response["Cache-Control"] = "private, no-store"

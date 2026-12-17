@@ -2,7 +2,8 @@
 {% block title %}No se completó el envío{% endblock %}
 {% block content %}
     <div class="center-card">
-        <h1>No se completó el envío</h1>
-        <p>No fue posible registrar estos datos. Comuníquese con RR. HH. para recibir ayuda.</p>
+        <h1>No se pudo guardar el registro</h1>
+        <p>{{ failure.message }}</p>
+        <p>Referencia de soporte {{ failure.reference }}</p>
     </div>
 {% endblock %}

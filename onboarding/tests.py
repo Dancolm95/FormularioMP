@@ -293,11 +293,17 @@ class RegistrationFlowTests(RegistrationUploadsMixin, TestCase):
         self.assertContains(response, "Complete este dato de la cuenta")
         self.assertEqual(Employee.objects.count(), 0)
         self.create_registration()
-        response = self.post_registration(self.payload())
+        with self.assertLogs("onboarding.views", level="WARNING") as logs:
+            response = self.post_registration(self.payload())
         self.assertEqual(response.status_code, 400)
         self.assertContains(
-            response, "No fue posible registrar estos datos", status_code=400
+            response, "Este número de documento ya está registrado", status_code=400
         )
+        self.assertContains(response, 'href="#id_emp-document_number"', status_code=400)
+        self.assertContains(response, 'value="ANA MARIA"', status_code=400)
+        self.assertContains(response, "Vuelva a seleccionar los archivos", status_code=400)
+        self.assertIn("motivo=datos_duplicados", logs.output[0])
+        self.assertNotIn("12345678", logs.output[0])
         self.assertEqual(Employee.objects.count(), 1)
 
     def test_public_rejects_duplicate_personal_phone_and_email(self):
@@ -310,7 +316,7 @@ class RegistrationFlowTests(RegistrationUploadsMixin, TestCase):
         })
         response = self.post_registration(phone_duplicate)
         self.assertEqual(response.status_code, 400)
-        self.assertContains(response, "No fue posible registrar estos datos", status_code=400)
+        self.assertContains(response, "Este teléfono personal ya está registrado", status_code=400)
 
         email_duplicate = self.payload()
         email_duplicate.update({
@@ -320,7 +326,7 @@ class RegistrationFlowTests(RegistrationUploadsMixin, TestCase):
         })
         response = self.post_registration(email_duplicate)
         self.assertEqual(response.status_code, 400)
-        self.assertContains(response, "No fue posible registrar estos datos", status_code=400)
+        self.assertContains(response, "Este correo personal ya está registrado", status_code=400)
         self.assertEqual(Employee.objects.count(), 1)
 
     def test_hr_cannot_assign_another_persons_phone_or_email(self):

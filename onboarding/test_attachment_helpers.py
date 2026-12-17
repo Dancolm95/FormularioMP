@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
+from PIL import Image
 from pypdf import PdfWriter
 
 
@@ -20,12 +21,20 @@ def uploaded_pdf(name):
     return SimpleUploadedFile(name, pdf_content(), content_type="application/pdf")
 
 
-def required_documents(document_type="DNI", *, temporary=False):
-    files = {"attachments-identity": uploaded_pdf("identidad.pdf"), "attachments-cv": uploaded_pdf("cv.pdf")}
+def uploaded_photo():
+    buffer = BytesIO()
+    Image.new("RGB", (8, 8), "white").save(buffer, "PNG")
+    return SimpleUploadedFile("foto.png", buffer.getvalue(), content_type="image/png")
+
+
+def required_documents(document_type="DNI"):
+    files = {
+        "attachments-identity": uploaded_pdf("identidad.pdf"),
+        "attachments-cv": uploaded_pdf("cv.pdf"),
+        "attachments-photo": uploaded_photo(),
+    }
     if document_type in ("DNI", "Carnet de Extranjería"):
         files["attachments-identity_reverse"] = uploaded_pdf("reverso.pdf")
-    if not temporary:
-        files["attachments-cul"] = uploaded_pdf("cul.pdf")
     return files
 
 
@@ -37,5 +46,5 @@ class RegistrationUploadsMixin:
         self.object_store = factory.return_value
 
     def post_registration(self, data, route="register"):
-        files = required_documents(data.get("emp-document_type"), temporary=route == "register_temporary")
+        files = required_documents(data.get("emp-document_type"))
         return self.client.post(reverse(route), {**data, **files})

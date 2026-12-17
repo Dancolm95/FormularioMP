@@ -73,9 +73,9 @@ Las pruebas usan una base PostgreSQL temporal creada por Django. Se usan mocks p
 
 ## Documentos adjuntos
 
-Planilla y Temporal solicitan documento de identidad y CV. El CUL es obligatorio en Planilla y opcional en Temporal. Planilla admite además el DNI del cónyuge y un archivo por hijo, hasta diez. Cada archivo puede pesar hasta 5 MiB y cada solicitud admite hasta 50 MiB de adjuntos. Identidad admite PDF, JPEG y PNG. CV y CUL se presentan en PDF.
+Planilla y Temporal solicitan documento de identidad, CV y una foto del colaborador. El frente y el reverso del DNI o Carnet de Extranjería se adjuntan en archivos separados. El CUL es opcional. Planilla admite además el DNI del cónyuge y un archivo por hijo, hasta diez. Cada archivo puede pesar hasta 5 MiB y cada solicitud admite hasta 50 MiB de adjuntos. Identidad admite PDF, JPEG y PNG. La foto se presenta en JPEG o PNG y el CV y el CUL en PDF.
 
-Django valida el formato real y consulta a ClamAV antes de guardar cada objeto en SeaweedFS. RR. HH. descarga los adjuntos desde la ficha. Durante el primer arranque, espere a que el escáner tenga sus firmas cargadas. El formulario permite reintentar cuando el escáner o el almacenamiento no están disponibles. [Configuración y recuperación de adjuntos](docs/production-handoff.md#almacenamiento-de-adjuntos).
+Django valida el formato real y consulta a ClamAV antes de guardar cada objeto en SeaweedFS. RR. HH. ve la foto y descarga los adjuntos desde la ficha. Durante el primer arranque, espere a que el escáner tenga sus firmas cargadas. El formulario conserva los datos y archivos seleccionados durante los reintentos en la página abierta. [Configuración y recuperación de adjuntos](docs/production-handoff.md#almacenamiento-de-adjuntos).
 
 ## Entrega al equipo de despliegue
 
@@ -93,7 +93,7 @@ Django valida el formato real y consulta a ClamAV antes de guardar cada objeto e
 - Para cambiar una contraseña: `docker compose run --rm -it web python manage.py changepassword NOMBRE_USUARIO`.
 - El formulario público de Planilla solicita únicamente régimen pensionario en la sección Pensión; no solicita plan de salud, EsSalud +Vida, CUSPP, comisión AFP ni cuenta CTS. La aprobación exige CUSPP y comisión si el régimen contiene `AFP`; RR. HH. puede completarlos al editar. La cuenta de sueldo, incluido CCI, es obligatoria para el envío. Los estudios son opcionales. Los datos de CTS existentes se conservan para la gestión interna.
 - Los números de documento, cuenta y CCI se guardan como texto para conservar ceros iniciales. La edad y el mes de cumpleaños se calculan al consultar o exportar; no se guardan como columnas fijas.
-- Tipo y número de documento, teléfono personal y correo personal deben ser únicos entre colaboradores. El teléfono se guarda solo con dígitos y el correo en minúsculas. El formulario público comprueba duplicados al enviarse y muestra un aviso genérico; RR. HH. ve el campo repetido al editar. Si la migración `0004` detecta contactos duplicados en datos existentes, hay que corregirlos antes de aplicarla.
+- Tipo y número de documento, teléfono personal y correo personal deben ser únicos entre colaboradores. El teléfono se guarda solo con dígitos y el correo en minúsculas. El formulario muestra un aviso junto a cada campo repetido. Si la migración `0004` detecta contactos duplicados en datos existentes, hay que corregirlos antes de aplicarla.
 - El Excel de Planilla incluye las siete hojas descritas al final de este documento, estados y claves internas. No usa fórmulas del archivo de referencia.
 - Los cambios de estado se guardan junto con su evento de historial en una sola transacción, con bloqueo del colaborador durante la operación.
 

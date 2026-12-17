@@ -1,6 +1,7 @@
 document.addEventListener("DOMContentLoaded", () => {
   const registrationForm = document.querySelector(".main-form");
   const errorSummary = document.getElementById("registration-errors");
+  const asyncRegistration = registrationForm?.hasAttribute("data-async-registration") && typeof fetch === "function";
   const namePattern = /^[\p{L}\p{M} '\u2019-]+$/u;
   const phonePattern = /^(?:\+51[ -]*)?9(?:[ -]*[0-9]){8}$/;
   function validateField(field) {
@@ -56,14 +57,78 @@ document.addEventListener("DOMContentLoaded", () => {
         wrapper.appendChild(feedback);
       }
       feedback.textContent = message;
-      field.setAttribute("aria-invalid", String(Boolean(message)));
+      field.setAttribute("aria-invalid", String(Boolean(message || document.getElementById(`${field.id}-submission-error`))));
     }
   }
+
+  function clearSubmissionError(field) {
+    const group = field.parentElement?.closest(".field [id]");
+    for (const target of [field, group].filter(element => element?.id)) {
+      const id = `${target.id}-submission-error`;
+      const error = document.getElementById(id);
+      if (!error) continue;
+      error.remove();
+      target.removeAttribute("aria-invalid");
+      const descriptions = (target.getAttribute("aria-describedby") || "").split(/\s+/).filter(value => value && value !== id);
+      if (descriptions.length) target.setAttribute("aria-describedby", descriptions.join(" "));
+      else target.removeAttribute("aria-describedby");
+    }
+  }
+
+  function showErrorSummary(errors, message = "Revise los campos indicados.", reference = "") {
+    const list = errorSummary.querySelector("ul");
+    list.replaceChildren();
+    for (const {target, label, message: detail} of errors) {
+      const item = document.createElement("li");
+      const field = target && document.getElementById(target);
+      const text = label ? `${label}: ${detail}` : detail;
+      if (field) {
+        const link = document.createElement("a");
+        link.href = `#${target}`;
+        link.textContent = text;
+        item.appendChild(link);
+      } else {
+        item.textContent = text;
+      }
+      list.appendChild(item);
+    }
+    list.hidden = !errors.length;
+    errorSummary.querySelector("[data-error-message]").textContent = message;
+    const referenceLine = errorSummary.querySelector("[data-error-reference]");
+    referenceLine.hidden = !reference;
+    referenceLine.querySelector("span").textContent = reference;
+    errorSummary.hidden = false;
+    errorSummary.focus();
+    errorSummary.scrollIntoView({block: "start"});
+  }
+
+  function markSubmissionErrors(errors) {
+    for (const {target, message} of errors) {
+      const field = target && document.getElementById(target);
+      const wrapper = field && field.closest(".field");
+      if (!wrapper) continue;
+      const id = `${field.id}-submission-error`;
+      let feedback = document.getElementById(id);
+      if (!feedback) {
+        feedback = document.createElement("small");
+        feedback.id = id;
+        feedback.className = "error-text";
+        wrapper.appendChild(feedback);
+        const descriptions = [field.getAttribute("aria-describedby"), id].filter(Boolean);
+        field.setAttribute("aria-describedby", descriptions.join(" "));
+      }
+      feedback.textContent = [feedback.textContent, message].filter(Boolean).join(" ");
+      field.setAttribute("aria-invalid", "true");
+    }
+  }
+
   if (registrationForm) {
+    let sending = false;
     const identityType = registrationForm.elements.namedItem("emp-document_type");
     const identitySection = document.getElementById("applicant-attachments");
     if (identitySection && identityType) {
       const frontHelp = identitySection.querySelector("[data-identity-help]");
+      const frontLabel = identitySection.querySelector("[data-identity-front] label");
       const reverseWrapper = identitySection.querySelector("[data-identity-reverse]");
       const reverseInput = reverseWrapper.querySelector("input");
       const hints = new Map([
@@ -74,6 +139,7 @@ document.addEventListener("DOMContentLoaded", () => {
       ]);
       function updateIdentityFields() {
         const twoSides = ["DNI", "Carnet de Extranjería"].includes(identityType.value);
+        frontLabel.firstChild.textContent = twoSides ? "Frente del documento de identidad " : "Documento de identidad ";
         frontHelp.textContent = hints.get(identityType.value) || (identityType.value
           ? "Adjunte una copia del documento declarado."
           : "Seleccione su tipo de documento en Datos personales o Identidad.");
@@ -89,37 +155,86 @@ document.addEventListener("DOMContentLoaded", () => {
     errorSummary?.addEventListener("click", event => {
       const link = event.target.closest('a[href^="#"]');
       const field = link && document.getElementById(link.hash.slice(1));
-      if (field) { event.preventDefault(); field.focus(); field.scrollIntoView({block: "center"}); }
+      if (field) {
+        event.preventDefault();
+        const control = field.matches("input, select, textarea") ? field : field.querySelector("input, select, textarea");
+        control?.focus();
+        field.scrollIntoView({block: "center"});
+      }
     });
     registrationForm.addEventListener("focusout", event => validateField(event.target));
     registrationForm.addEventListener("input", event => {
+      clearSubmissionError(event.target);
       if (event.target.getAttribute("aria-invalid") === "true") validateField(event.target);
     });
     registrationForm.addEventListener("change", event => {
+      clearSubmissionError(event.target);
       if (event.target.name?.endsWith("-document_type")) {
         const number = registrationForm.elements.namedItem(event.target.name.replace(/document_type$/, "document_number"));
         if (number?.value) validateField(number);
       }
       for (const field of registrationForm.elements) if (field.getAttribute("aria-invalid") === "true") validateField(field);
     });
-    registrationForm.addEventListener("submit", event => {
-      for (const field of registrationForm.elements) validateField(field);
+    registrationForm.addEventListener("submit", async event => {
+      if (sending) {
+        event.preventDefault();
+        return;
+      }
+      for (const field of registrationForm.elements) {
+        clearSubmissionError(field);
+        validateField(field);
+      }
       const invalidFields = Array.from(registrationForm.elements).filter(field => field.willValidate && !field.validity.valid && !field.closest(".removed"))
         .filter((field, index, fields) => field.type !== "checkbox" || fields.findIndex(other => other.name === field.name) === index);
-      if (!invalidFields.length) return;
-      event.preventDefault();
-      if (!errorSummary) { invalidFields[0].focus(); invalidFields[0].scrollIntoView({block: "center"}); return; }
-      const list = errorSummary.querySelector("ul");
-      list.replaceChildren();
-      for (const field of invalidFields) {
-        const label = field.closest(".field")?.querySelector("label")?.textContent.replace(/\s+/g, " ").trim() || field.name;
-        const item = document.createElement("li");
-        const link = document.createElement("a");
-        link.href = `#${field.id}`;
-        link.textContent = `${label}: ${field.closest(".field")?.querySelector(".client-error")?.textContent || field.validationMessage}`;
-        item.appendChild(link); list.appendChild(item);
+      if (invalidFields.length) {
+        event.preventDefault();
+        if (!errorSummary) { invalidFields[0].focus(); invalidFields[0].scrollIntoView({block: "center"}); return; }
+        showErrorSummary(invalidFields.map(field => ({
+          target: field.id,
+          label: field.closest(".field")?.querySelector("label")?.textContent.replace(/\s+/g, " ").trim() || field.name,
+          message: field.closest(".field")?.querySelector(".client-error")?.textContent || field.validationMessage,
+        })));
+        return;
       }
-      errorSummary.hidden = false; errorSummary.focus(); errorSummary.scrollIntoView({block: "start"});
+      if (!asyncRegistration) return;
+      event.preventDefault();
+      sending = true;
+      errorSummary.hidden = true;
+      const submit = registrationForm.querySelector('button[type="submit"]');
+      const originalLabel = submit.textContent;
+      submit.disabled = true;
+      submit.textContent = "Enviando…";
+      try {
+        const response = await fetch(registrationForm.action, {
+          method: "POST",
+          body: new FormData(registrationForm),
+          credentials: "same-origin",
+          headers: {Accept: "application/json"},
+        });
+        const payload = response.headers.get("Content-Type")?.includes("application/json")
+          ? await response.json().catch(() => ({})) : {};
+        if (response.ok && payload.redirect_url) {
+          window.location.assign(payload.redirect_url);
+          return;
+        }
+        const errors = payload.errors || [];
+        const fallback = {
+          403: "No pudimos verificar la sesión del formulario. Si el problema persiste, vuelva a abrir la página.",
+          413: "El envío supera el tamaño permitido. Use archivos de hasta 5 MiB cada uno y 50 MiB en total.",
+          429: "Se alcanzó el límite de intentos. Espere unos minutos antes de volver a enviar.",
+        };
+        markSubmissionErrors(errors);
+        const message = payload.message || fallback[response.status] || (errors.length
+          ? "Revise los campos indicados. Puede conservar los archivos seleccionados que ya son válidos."
+          : "No pudimos confirmar el envío. Intente nuevamente en unos minutos.");
+        showErrorSummary(errors, message, payload.reference);
+      } catch (_) {
+        showErrorSummary([], "Se perdió la conexión antes de confirmar el envío. Revise su conexión y vuelva a intentar desde esta página.");
+      } finally {
+        sending = false;
+        submit.disabled = false;
+        submit.textContent = originalLabel;
+      }
     });
   }
   async function loadLocation(select, params) {
