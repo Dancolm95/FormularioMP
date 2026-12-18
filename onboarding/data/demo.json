@@ -103,6 +103,11 @@
       "district": "LIMA",
       "address": "Calle Ejemplo 456",
       "address_reference": "Junto a la plaza de demostración",
+      "shirt_size": "L",
+      "jacket_size": "L",
+      "glove_size": "M",
+      "pants_size": "34",
+      "shoe_size": "42",
       "emergency_name": "Rosa Flores Demo",
       "emergency_relationship": "Madre",
       "emergency_phone": "900000012"

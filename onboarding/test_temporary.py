@@ -5,19 +5,20 @@ from django.test import TestCase
 from django.urls import reverse
 from openpyxl import load_workbook
 
-from .models import ApplicantAttachment, Employee, FamilyMember, PaymentAccount, ReviewEvent
+from .models import ApplicantAttachment, CatalogOption, Employee, FamilyMember, PaymentAccount, ReviewEvent
 from . import tests as fixtures
 from .test_attachment_helpers import RegistrationUploadsMixin
 
 
 class TemporaryRegistrationTests(RegistrationUploadsMixin, TestCase):
     setUpTestData = classmethod(fixtures.RegistrationFlowTests.setUpTestData.__func__)
+    uniform_fields = {"shirt_size", "jacket_size", "glove_size", "pants_size", "shoe_size"}
     personal_fields = {
         "document_type", "document_number", "paternal_surname", "maternal_surname",
         "given_names", "sex", "nationality", "birth_date", "marital_status", "phone", "email",
         "emergency_name", "emergency_relationship", "emergency_phone",
         "department", "province", "district", "address", "address_reference",
-    }
+    } | uniform_fields
 
     def payload(self, **overrides):
         data = {
@@ -33,7 +34,7 @@ class TemporaryRegistrationTests(RegistrationUploadsMixin, TestCase):
         self.assertRedirects(response, reverse("thanks"))
         return Employee.objects.get(document_number=data["emp-document_number"])
 
-    def test_four_data_sections_and_24_employee_and_payment_fields(self):
+    def test_five_data_sections_and_29_employee_and_payment_fields(self):
         person = self.create_temporary()
         self.client.force_login(self.staff)
         for url in (reverse("register_temporary"), reverse("rrhh_edit", args=[person.pk])):
@@ -43,8 +44,11 @@ class TemporaryRegistrationTests(RegistrationUploadsMixin, TestCase):
             self.assertEqual(set(response.context["employee_form"].fields), self.personal_fields)
             self.assertEqual(len(response.context["salary_form"].fields), 5)
             self.assertEqual([title for title, _ in response.context["employee_groups"]], [
-                "Datos personales", "Datos de pago", "Contacto de emergencia", "Dirección",
+                "Datos personales", "Datos de pago", "Tallas de uniforme", "Contacto de emergencia", "Dirección",
             ])
+            self.assertContains(response, "<h2>Tallas de uniforme</h2>", html=True)
+            for name in self.uniform_fields:
+                self.assertTrue(response.context["employee_form"].fields[name].required)
             self.assertIsNone(response.context["supplemental_form"])
             self.assertIsNone(response.context["family_members"])
             for heading in ("Estudios", "Pensión", "Datos de salud", "Datos familiares", "Economía", "Cuenta CTS"):
@@ -56,7 +60,7 @@ class TemporaryRegistrationTests(RegistrationUploadsMixin, TestCase):
         person = self.create_temporary(**{
             "registration_type": "planilla", "emp-registration_type": "planilla", "emp-form_version": "1",
             "emp-pension_regime": "AFP Integra", "emp-cuspp": "INJECTED",
-            "emp-disability": "true", "emp-shirt_size": "M", "emp-education_level": "Inventada",
+            "emp-disability": "true", "emp-education_level": "Inventada",
             "supp-has_conditions": "true", "supp-health_conditions": ["Diabetes"],
             "family-TOTAL_FORMS": "1", "family-0-full_name": "INJECTED",
             "cts-bank": "Banco de prueba", "cts-account_number": "123456",
@@ -67,8 +71,10 @@ class TemporaryRegistrationTests(RegistrationUploadsMixin, TestCase):
         self.assertIsNone(person.has_conditions)
         self.assertIsNone(person.register_family)
         self.assertEqual(person.health_conditions, [])
-        for field in ("pension_regime", "cuspp", "shirt_size", "education_level"):
+        for field in ("pension_regime", "cuspp", "education_level"):
             self.assertEqual(getattr(person, field), "")
+        for field in self.uniform_fields:
+            self.assertEqual(getattr(person, field), self.payload()[f"emp-{field}"])
         self.assertFalse(FamilyMember.objects.exists())
         self.assertEqual(person.accounts.get().kind, PaymentAccount.Kind.SALARY)
         self.assertEqual(person.events.get().action, "envío público")
@@ -101,7 +107,64 @@ class TemporaryRegistrationTests(RegistrationUploadsMixin, TestCase):
         self.assertContains(detail, "Temporal")
         self.assertContains(detail, person.address)
         self.assertContains(detail, person.emergency_name)
+        self.assertContains(detail, "<h2>Tallas de uniforme</h2>", html=True)
         self.assertNotContains(detail, "CUSPP")
+
+    def test_uniform_sizes_are_required_and_validated_in_public_registration(self):
+        for value in ("", "Inventada"):
+            with self.subTest(value=value):
+                data = self.payload(**{f"emp-{name}": value for name in self.uniform_fields})
+                response = self.post_registration(data, "register_temporary")
+                self.assertEqual(set(response.context["employee_form"].errors), self.uniform_fields)
+                self.assertFalse(Employee.objects.exists())
+                self.assertFalse(PaymentAccount.objects.exists())
+                self.object_store.put_object.assert_not_called()
+
+        for category in ("uniform_alpha", "uniform_pants", "uniform_shoes"):
+            CatalogOption.objects.create(category=category, label="NO APLICA")
+        person = self.create_temporary(**{f"emp-{name}": "NO APLICA" for name in self.uniform_fields})
+        for name in self.uniform_fields:
+            self.assertEqual(getattr(person, name), "NO APLICA")
+
+    def test_existing_temporal_can_leave_uniform_pending_or_complete_it(self):
+        person = self.create_temporary()
+        Employee.objects.filter(pk=person.pk).update(**{name: "" for name in self.uniform_fields})
+        self.client.force_login(self.staff)
+        url = reverse("rrhh_edit", args=[person.pk])
+        response = self.client.get(url)
+        for name in self.uniform_fields:
+            self.assertFalse(response.context["employee_form"].fields[name].required)
+        detail = self.client.get(reverse("rrhh_detail", args=[person.pk]))
+        sections = dict(detail.context["temporary_sections"])
+        self.assertEqual([value for _, value in sections["Tallas de uniforme"]], [""] * 5)
+
+        blank_uniform = {f"emp-{name}": "" for name in self.uniform_fields}
+        data = self.payload(**blank_uniform, **{"emp-address": "AV NUEVA 456"})
+        self.assertRedirects(self.client.post(url, data), reverse("rrhh_detail", args=[person.pk]))
+        person.refresh_from_db()
+        self.assertEqual(person.address, "AV NUEVA 456")
+        for name in self.uniform_fields:
+            self.assertEqual(getattr(person, name), "")
+
+        data["emp-shirt_size"] = "M"
+        response = self.client.post(url, data)
+        self.assertEqual(set(response.context["employee_form"].errors), self.uniform_fields - {"shirt_size"})
+        person.refresh_from_db()
+        self.assertEqual(person.shirt_size, "")
+
+        data = self.payload(**{"emp-address": person.address})
+        self.assertRedirects(self.client.post(url, data), reverse("rrhh_detail", args=[person.pk]))
+        person.refresh_from_db()
+        changes = person.events.filter(action="edición").latest("created_at").changes
+        self.assertEqual(set(changes), self.uniform_fields)
+        for name in self.uniform_fields:
+            self.assertEqual(getattr(person, name), data[f"emp-{name}"])
+            self.assertEqual(changes[name]["después"], getattr(person, name))
+
+        response = self.client.post(url, {**data, **blank_uniform})
+        self.assertEqual(set(response.context["employee_form"].errors), self.uniform_fields)
+        person.refresh_from_db()
+        self.assertEqual(person.shirt_size, "M")
 
     def test_incomplete_or_invalid_temporal_is_atomic(self):
         for field, value in (("emp-phone", "bad"), ("salary-cci", "0" * 19), ("emp-birth_date", "2020-01-01")):
@@ -172,8 +235,12 @@ class TemporaryRegistrationTests(RegistrationUploadsMixin, TestCase):
         self.assertEqual(len(people), 3)
         self.assertEqual({row[headers.index("Estado")] for row in people}, set(Employee.Status.values))
         self.assertNotIn(str(planilla.pk), {row[0] for row in people})
-        for label in ("Discapacidad", "Plan salud", "Régimen pensionario", "Situación educativa", "Registrará familiares", "Talla polo"):
+        for label in ("Discapacidad", "Plan salud", "Régimen pensionario", "Situación educativa", "Registrará familiares"):
             self.assertNotIn(label, headers)
+        uniform = {"Talla polo": "M", "Talla casaca/chaleco": "M", "Talla guantes": "M",
+                   "Talla pantalón": "32", "Talla botas": "40"}
+        for label, value in uniform.items():
+            self.assertTrue(all(row[headers.index(label)] == value for row in people))
         self.assertEqual(people[0][headers.index("Dirección")], "'=FORMULA")
         self.assertEqual(people[0][headers.index("Número documento")], "00000001")
         accounts = list(book["Cuentas"].values)[1:]

@@ -15,9 +15,12 @@ EMPLOYEE_DUPLICATE_MESSAGES = {
     "email": "Este correo personal ya está registrado.",
 }
 
+UNIFORM_FIELDS = ("shirt_size", "jacket_size", "glove_size", "pants_size", "shoe_size")
+
 TEMPORARY_EMPLOYEE_FIELDS = (
     "document_type", "document_number", "paternal_surname", "maternal_surname",
     "given_names", "sex", "nationality", "birth_date", "marital_status", "phone", "email",
+    *UNIFORM_FIELDS,
     "emergency_name", "emergency_relationship", "emergency_phone",
     "department", "province", "district", "address", "address_reference",
 )
@@ -226,6 +229,13 @@ class EmployeeForm(CatalogLocationMixin, forms.ModelForm):
         self.is_temporary = self.instance.is_temporary
         if self.is_temporary:
             self.fields = {name: self.fields[name] for name in TEMPORARY_EMPLOYEE_FIELDS}
+            # Existing temporal records may still have the entire uniform section pending.
+            if not self.instance._state.adding and not any(
+                getattr(self.instance, name) or self.data.get(self.add_prefix(name))
+                for name in UNIFORM_FIELDS
+            ):
+                for name in UNIFORM_FIELDS:
+                    self.fields[name].required = False
         self.setup_options()
         for boolean_name in ('disability', 'essalud_vida'):
             if isinstance(self.initial.get(boolean_name), bool):

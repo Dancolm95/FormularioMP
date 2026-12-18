@@ -51,7 +51,7 @@ Si la imagen se construyó antes de añadir este comando, ejecutar primero
 - **Ana María Pérez Rojas**, DNI `00000001`: Planilla (personal fijo), con cuenta
   de sueldo, estudios, pensión AFP completa, un familiar y las secciones adicionales.
 - **Carlos Andrés García Flores**, DNI `00000002`: Temporal, con cuenta de sueldo,
-  contacto de emergencia y domicilio.
+  tallas de uniforme, contacto de emergencia y domicilio.
 
 Ambos quedan pendientes de revisión y se ven en `http://localhost:8000/rrhh/`,
 con una nota que los identifica como DEMO. Los correos usan `example.test` y todos
@@ -124,9 +124,9 @@ El Excel incluye, en este orden, `Colaboradores`, `Cuentas`, `Familiares`, `Salu
 El tipo se guarda en `Employee.registration_type`: `planilla` se muestra como **Planilla** y `temporal` como **Temporal**. La migración `0006_employee_registration_type` asigna Planilla a todos los registros existentes sin cambiar respuestas, estados ni `form_version`, y permite discapacidad sin respuesta para Temporal. El formulario de Planilla sigue exigiendo discapacidad.
 
 - `/registro/`: formulario de Planilla, con sus reglas y secciones actuales.
-- `/registro/temporal/`: 24 campos en cuatro secciones: datos personales (11), datos de pago para sueldo (5), contacto de emergencia (3) y dirección (5). Apellido materno y referencia conservan sus excepciones de obligatoriedad.
+- `/registro/temporal/`: 29 campos en cinco secciones: datos personales (11), datos de pago para sueldo (5), tallas de uniforme (5), contacto de emergencia (3) y dirección (5). Apellido materno y referencia conservan sus excepciones de obligatoriedad.
 - El servidor fija el tipo según la ruta y lo conserva al editar. Temporal ignora campos adicionales de Planilla, CTS y familiares; no inventa respuestas de salud. No hay conversión entre tipos.
-- `/rrhh/`: listado compartido con etiquetas Planilla/Temporal; la ficha y edición temporal muestran únicamente sus cuatro secciones, además de estado, notas e historial. Los estados y sus transacciones de auditoría se conservan. Temporal exige cuenta de sueldo y Planilla conserva las condiciones de AFP.
+- `/rrhh/`: listado compartido con etiquetas Planilla/Temporal; la ficha y edición temporal muestran sus datos de registro, además de estado, notas e historial. Los temporales anteriores pueden conservar las tallas pendientes; si se completa el bloque, se requieren las cinco tallas. Los estados y sus transacciones de auditoría se conservan. Temporal exige cuenta de sueldo y Planilla conserva las condiciones de AFP.
 - El panel de RR. HH. permite combinar filtros de estado y tipo con la búsqueda por nombre o documento. Con JavaScript, la tabla se actualiza mientras se escribe y la selección para descarga se borra al cambiar los resultados.
 - En ambos formularios, el Carnet de Extranjería requiere exactamente 8 o 9 dígitos. La regla se valida en el navegador y en el servidor.
 - Documento, teléfono personal y correo siguen siendo únicos entre ambos tipos: una persona no puede volver a registrarse por el otro enlace.

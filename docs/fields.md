@@ -35,7 +35,7 @@ Los catálogos nuevos se definen en `onboarding/supplemental.py` y se cargan en 
 
 Las hojas nuevas incluyen ID, tipo/número de documento y nombre del colaborador; los documentos se conservan como texto y los textos que podrían interpretarse como fórmulas se neutralizan. Las listas se exportan como texto legible.
 
-Los registros anteriores conservan sus estados y usan `form_version=1`. Una sección nueva completamente sin responder puede permanecer pendiente; al comenzar a completarla se exigen sus datos obligatorios. Los nuevos registros públicos usan `form_version=2`; Planilla exige todos los apartados correspondientes y Temporal solo sus cuatro secciones. Una respuesta No se guarda distinta de un valor sin completar. Las reglas de aprobación no cambian.
+Los registros anteriores conservan sus estados y usan `form_version=1`. Una sección nueva completamente sin responder puede permanecer pendiente; al comenzar a completarla se exigen sus datos obligatorios. Los nuevos registros públicos usan `form_version=2`; Planilla exige todos los apartados correspondientes y Temporal sus cinco secciones. Una respuesta No se guarda distinta de un valor sin completar. Las reglas de aprobación no cambian.
 
 La [matriz de validaciones por campo](validations.md) detalla formatos, límites, obligatoriedad y cobertura de pruebas para registro y edición.
 
@@ -51,11 +51,12 @@ Derechohabientes queda excluido por indicación expresa del usuario: no se captu
 | --- | --- | --- |
 | Datos personales (11) | Tipo y número de documento, apellidos paterno/materno, nombres, sexo, nacionalidad, nacimiento, estado civil, teléfono y correo. | Reglas actuales de identidad, edad, nombres, catálogos y contactos. Materno cuando corresponda. |
 | Datos de pago (5) | Banco, tipo de cuenta, número de cuenta, CCI y moneda. | Cuenta de sueldo completa; CCI de 20 dígitos; ceros iniciales conservados. |
+| Tallas de uniforme (5) | Polo, casaca/chaleco, guantes, pantalón y botas. | Catálogos de Planilla; las cinco son obligatorias y admiten `NO APLICA`. |
 | Contacto de emergencia (3) | Nombre completo, parentesco y teléfono. | Obligatorios con las reglas actuales de nombres y teléfono. |
 | Dirección (5) | Departamento, provincia, distrito, dirección y referencia. | Ubicación coherente y dirección obligatoria; referencia opcional. |
 
-Temporal no captura estudios, pensión, tallas, familiares, salud, vivienda/comunidad, economía, relaciones sociales ni ocio. Los campos ajenos se ignoran incluso si se envían manualmente. Discapacidad queda sin respuesta (`NULL`), las otras preguntas no respondidas conservan su representación vacía; no se convierten en No. No se crean cuentas CTS ni familiares.
+Temporal no captura estudios, pensión, familiares, salud, vivienda/comunidad, economía, relaciones sociales ni ocio. Los campos ajenos se ignoran incluso si se envían manualmente. Discapacidad queda sin respuesta (`NULL`), las otras preguntas no respondidas conservan su representación vacía; no se convierten en No. No se crean cuentas CTS ni familiares.
 
-La ficha y edición de RR. HH. usan el tipo almacenado y los mismos campos. Se mantienen duplicados globales por documento, teléfono y correo y los estados de revisión. No se convierte un tipo en otro. Las reglas de Planilla permanecen vigentes.
+La ficha y edición de RR. HH. usan el tipo almacenado y los mismos campos. Los temporales anteriores con el bloque de tallas vacío pueden conservarlo pendiente hasta completarlo con sus cinco valores. Se mantienen duplicados globales por documento, teléfono y correo y los estados de revisión. No se convierte un tipo en otro. Las reglas de Planilla permanecen vigentes.
 
 El Excel Planilla conserva sus siete hojas, columnas y orden. El Excel Temporal incluye solo `Colaboradores` y `Cuentas`; Colaboradores contiene los campos capturados, ID, estado, fechas y nota de RR. HH. en el orden de las columnas existentes. Las descargas se separan por tipo e incluyen todos sus estados.

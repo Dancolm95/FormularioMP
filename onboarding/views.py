@@ -28,7 +28,7 @@ from .attachment_storage import (
     AttachmentServiceUnavailable, AttachmentStore, MalwareDetected, S3_ERRORS, s3_error_code, scan_attachment,
 )
 from .exporting import build_export
-from .forms import EMPLOYEE_DUPLICATE_MESSAGES, EmployeeForm, PaymentForm
+from .forms import EMPLOYEE_DUPLICATE_MESSAGES, UNIFORM_FIELDS, EmployeeForm, PaymentForm
 from .models import ApplicantAttachment, Employee, Location, PaymentAccount, RateLimitAttempt, ReviewEvent
 from .supplemental_forms import SupplementalForm, FamilyMemberFormSet
 from .supplemental import review_sections
@@ -90,7 +90,7 @@ EMPLOYEE_GROUPS = [
     ),
     (
         "Tallas de uniforme",
-        ["shirt_size", "jacket_size", "glove_size", "pants_size", "shoe_size"],
+        UNIFORM_FIELDS,
     ),
     (
         "Contacto de emergencia",
@@ -101,6 +101,7 @@ EMPLOYEE_GROUPS = [
 
 TEMPORARY_GROUPS = [
     ("Datos personales", EMPLOYEE_GROUPS[0][1] + ["phone", "email"]),
+    ("Tallas de uniforme", UNIFORM_FIELDS),
     ("Contacto de emergencia", EMPLOYEE_GROUPS[-1][1]),
     ("Dirección", ["department", "province", "district", "address", "address_reference"]),
 ]
